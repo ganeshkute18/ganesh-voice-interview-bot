@@ -1,7 +1,8 @@
 import io
 import os
 import re
-from flask import Blueprint, Flask, request, jsonify, render_template
+from flask import Blueprint, Flask, request, jsonify, render_template, send_from_directory, send_file
+from werkzeug.exceptions import NotFound
 from flask_login import login_required
 from extensions import limiter
 from groq import Groq
@@ -151,6 +152,14 @@ def generate_interview_question(resume_text, job_role):
 
 @legacy_bp.route("/")
 def index():
+    frontend_index = os.path.join(os.path.dirname(__file__), "frontend", "dist", "index.html")
+    if os.path.isfile(frontend_index):
+        return send_file(frontend_index)
+    return render_template("index.html")
+
+
+@legacy_bp.route("/legacy")
+def legacy_interview_page():
     return render_template("index.html")
 
 
@@ -390,6 +399,20 @@ def create_app(test_config=None):
     application.register_blueprint(evaluations_bp)
     application.register_blueprint(legacy_bp)
     csrf.exempt(candidate_bp)
+
+    frontend_dist = os.path.join(os.path.dirname(__file__), "frontend", "dist")
+
+    @application.get("/<path:frontend_path>")
+    def frontend_routes(frontend_path):
+        if frontend_path.startswith(("api/", "candidate-api/")):
+            raise NotFound()
+        if os.path.isdir(frontend_dist):
+            try:
+                return send_from_directory(frontend_dist, frontend_path)
+            except NotFound:
+                return send_from_directory(frontend_dist, "index.html")
+        raise NotFound()
+
     return application
 
 

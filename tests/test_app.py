@@ -43,7 +43,7 @@ class InterviewRequestTests(unittest.TestCase):
         self.assertIn("resume", response.get_json()["error"].lower())
 
     def test_legacy_interview_page_exposes_csrf_for_its_same_origin_requests(self):
-        response = self.client.get("/")
+        response = self.client.get("/legacy")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"const csrfToken =", response.data)

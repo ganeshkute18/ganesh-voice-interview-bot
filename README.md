@@ -1,81 +1,81 @@
-Here's a suggested README file for the Ganesh Voice Interview Bot project:
+# Northstar recruiter workspace
 
-````markdown
-# Ganesh Voice Interview Bot
+Ganesh Voice Interview Bot is a recruiter workspace for managing open roles, candidate profiles, interviews, and human-written evaluations. The Phase 3 interface is built with React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide, and Recharts. It uses the existing Flask APIs and SQLAlchemy database.
 
-A voice-based interview conducting application that leverages AI technology to facilitate automated interviews. The Ganesh Voice Interview Bot includes features for resume parsing and AI-powered conversations, making the interview process more efficient and user-friendly.
+## Recruiter workspace
 
-## Features
+- **Overview:** live counts and activity charts derived from this recruiter's stored records.
+- **Jobs:** create, update, activate, close, delete, and review applications for roles.
+- **Candidates:** search and filter candidate profiles, add candidates, upload PDF/DOCX resumes, and download resumes through the private ownership-checked endpoint.
+- **Interviews:** create candidate invitation links, view ordered conversation history, add interviewer questions, draft questions with the retained Groq endpoint, and revoke an invitation.
+- **Evaluations:** save recruiter-entered criterion notes, strengths, areas to explore, and a summary.
+- **Candidate comparison:** compare up to three real candidate profiles side by side without ranking or fabricated scores.
+- **Reports:** view counts from persisted records and export application/interview data to CSV.
+- **Settings:** see the signed-in recruiter profile and switch between light and dark themes.
 
-- **Voice-Based Interviews**: Conduct interviews using voice commands for a more interactive experience.
-- **Resume Parsing**: Upload and process resumes to extract relevant information automatically.
-- **AI-Powered Responses**: Utilize the Groq API for generating intelligent responses during interviews.
-- **Customizable Interface**: A redesigned interview setup interface that can be tailored to suit different needs.
-- **Multi-Branch Development**: Explore various branches (10 available) for different features and improvements.
+Candidate invitation URLs open a separate response page. The page reads the one-time token from the URL fragment and uses the bearer-token candidate API. Recruiters authenticate with the existing session cookie and CSRF protection. The legacy interview console remains available at `/legacy`.
 
-## Technology Stack
+The application does not seed example candidates, jobs, interviews, evaluation results, or analytics. Empty states appear until recruiters add records.
 
-- **Backend**: Python (36.0%)
-- **Frontend**: HTML (64.0%)
-- **AI Integration**: Groq API
-- **Web Framework**: Utilizes a web framework for application structure
+## Local development
 
-## visit the webiste
-https://ganesh-voice-interview-bot.onrender.com/
+Use Node.js 22.12 or newer and Python 3.11 or newer.
 
-## Configuration
+1. Install Python requirements and start the Flask service:
 
-Set the following environment variables:
-
-- `SECRET_KEY`: required in production for signed sessions and CSRF tokens.
-- `DATABASE_URL`: SQLite is used locally by default; set this to a PostgreSQL URL on Render.
-- `PRIVATE_UPLOAD_DIR`: private local resume storage directory (defaults under the Flask instance directory).
-- `GROQ_API_KEY`: required only for the retained legacy Groq interview endpoints.
-
-The app uses SQLAlchemy and Flask-Migrate. Initialize or upgrade the database with `flask --app app db upgrade`. In Render, use `pip install -r requirements.txt && flask --app app db upgrade` as the build command and `gunicorn app:app` as the start command. Configure a persistent PostgreSQL database and private persistent disk for `PRIVATE_UPLOAD_DIR` if resume files must survive deploys. The application refuses to use SQLite in a detected Render/production environment.
-
-Cookie-based recruiter API writes require a CSRF token in `X-CSRFToken`; retrieve one from `GET /api/auth/csrf`. See [docs/API.md](docs/API.md) for endpoint details.
-
-Resume uploads are limited to 10 MB. New recruiter resume uploads are stored privately and are not served from public URLs. The existing interview demo continues to parse its uploaded resume in memory.
-
-## Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/ganeshkute18/ganesh-voice-interview-bot.git
-   cd ganesh-voice-interview-bot
+   ```powershell
+   .venv\Scripts\python.exe -m pip install -r requirements.txt
+   .venv\Scripts\python.exe -m flask --app app db upgrade
+   .venv\Scripts\python.exe -m flask --app app run --port 5000
    ```
 
-2. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
+2. In another terminal, install frontend dependencies and start Vite:
+
+   ```powershell
+   cd frontend
+   npm ci
+   npm run dev
    ```
 
-3. Configure `SECRET_KEY` and optionally `GROQ_API_KEY`, then run migrations and the application:
-   ```bash
-   flask --app app db upgrade
-   python app.py
-   ```
+Vite proxies `/api` and `/candidate-api` to `http://127.0.0.1:5000`. Open the Vite URL it prints. Register a recruiter account to begin. A password must be at least 12 characters.
 
-## Usage
+To produce the deployment bundle:
 
-- Upload your resume through the interface.
-- Start the voice interview process by following the prompts.
-- Interact with the bot using voice commands to answer questions.
+```powershell
+cd frontend
+npm ci
+npm run build
+```
 
-## Contributing
+The generated `frontend/dist` bundle is checked in so the existing Python-only Render web service can serve the React app without changing its runtime or start command. Rebuild and commit that bundle whenever frontend source changes.
 
-Contributions are welcome! Please feel free to submit a pull request or open an issue for any suggestions or improvements.
+## Render deployment
 
-## License
+The existing single Flask/Gunicorn Render service remains the web runtime. Flask serves the built React app at `/` and its static assets from `frontend/dist`; API requests remain same-origin. Keep the service's current Python build and start commands:
 
-No license information is provided in this repository.
+```text
+Build: pip install -r requirements.txt && flask --app app db upgrade
+Start: gunicorn app:app
+```
 
-## Contact
+Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Configure `GROQ_API_KEY` if recruiters should use AI question drafting or the retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
 
-For any inquiries, please reach out to the project maintainer at [ganeshyuvraj18@gmail.com].
+When frontend code changes, run `npm ci && npm run build` from `frontend/` and commit the refreshed `frontend/dist` files with the source. This keeps the current Python runtime deployment self-contained.
 
----
+## Backend API and configuration
 
-Feel free to modify any sections as needed to better fit your project's specifics!
-````
+Cookie-authenticated recruiter API writes require the CSRF token returned by `GET /api/auth/csrf`. Recruiter and candidate invitation authentication are separate. Candidate invitation tokens are not stored in plaintext. Resume downloads remain private to the owning recruiter.
+
+See [docs/API.md](docs/API.md) for endpoint paths, payloads, invitation lifecycles, and rate limits.
+
+Required production environment variables:
+
+- `SECRET_KEY`: stable secret for session cookies and CSRF.
+- `DATABASE_URL`: PostgreSQL on Render; SQLite defaults are for local development.
+- `RATELIMIT_STORAGE_URI`: shared store such as the Render Redis/Key Value URL.
+- `GROQ_API_KEY`: optional unless AI question drafting or legacy AI routes are used.
+- `PRIVATE_UPLOAD_DIR`: optional private disk/storage path for original resumes.
+
+## Scope notes
+
+Evaluations are recruiter-entered and are not AI hiring decisions. Interview questions can be drafted through the existing Groq integration; recruiters review and save each question. Email delivery, calendar synchronization, and speech-provider integrations are not included in this phase.
