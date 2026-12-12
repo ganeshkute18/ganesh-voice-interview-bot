@@ -1,6 +1,6 @@
 # Phase 2 API
 
-All recruiter endpoints use a session cookie and require authentication. JSON responses use `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "message": ... } }`. Cookie-authenticated `POST`, `PATCH`, `PUT`, and `DELETE` requests require the CSRF token described below. Candidate interview endpoints authenticate only with an `Authorization: Bearer <token>` header and do not use recruiter cookies. The returned invitation path places the secret in a URL fragment; browsers do not send fragments in HTTP requests or access-log paths. The future candidate page must read the fragment and pass it as a bearer header.
+All recruiter endpoints use a session cookie and require authentication. JSON responses use `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "message": ... } }`. Cookie-authenticated `POST`, `PATCH`, `PUT`, and `DELETE` requests require the CSRF token described below. Candidate interview endpoints authenticate only with an `Authorization: Bearer <token>` header and do not use recruiter cookies. The returned invitation path places the secret in a URL fragment; browsers do not send fragments in HTTP requests or access-log paths. The candidate interview page reads the fragment and passes the token as a bearer header.
 
 ## Authentication
 
