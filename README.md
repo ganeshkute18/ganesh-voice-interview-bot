@@ -25,7 +25,18 @@ https://ganesh-voice-interview-bot.onrender.com/
 
 ## Configuration
 
-Set `GROQ_API_KEY` in the environment before running the application. Credentials are not read from source code. Resume uploads are limited to 10 MB and are parsed in memory; this version does not persist candidate records or resumes.
+Set the following environment variables:
+
+- `SECRET_KEY`: required in production for signed sessions and CSRF tokens.
+- `DATABASE_URL`: SQLite is used locally by default; set this to a PostgreSQL URL on Render.
+- `PRIVATE_UPLOAD_DIR`: private local resume storage directory (defaults under the Flask instance directory).
+- `GROQ_API_KEY`: required only for the retained legacy Groq interview endpoints.
+
+The app uses SQLAlchemy and Flask-Migrate. Initialize or upgrade the database with `flask --app app db upgrade`. In Render, use `pip install -r requirements.txt && flask --app app db upgrade` as the build command and `gunicorn app:app` as the start command. Configure a persistent PostgreSQL database and private persistent disk for `PRIVATE_UPLOAD_DIR` if resume files must survive deploys. The application refuses to use SQLite in a detected Render/production environment.
+
+Cookie-based recruiter API writes require a CSRF token in `X-CSRFToken`; retrieve one from `GET /api/auth/csrf`. See [docs/API.md](docs/API.md) for endpoint details.
+
+Resume uploads are limited to 10 MB. New recruiter resume uploads are stored privately and are not served from public URLs. The existing interview demo continues to parse its uploaded resume in memory.
 
 ## Installation
 
@@ -40,8 +51,9 @@ Set `GROQ_API_KEY` in the environment before running the application. Credential
    pip install -r requirements.txt
    ```
 
-3. Run the application:
+3. Configure `SECRET_KEY` and optionally `GROQ_API_KEY`, then run migrations and the application:
    ```bash
+   flask --app app db upgrade
    python app.py
    ```
 
