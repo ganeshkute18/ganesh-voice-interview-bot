@@ -5,7 +5,7 @@ from flask_login import current_user, login_user, logout_user, login_required
 from flask_wtf.csrf import generate_csrf
 from sqlalchemy import func
 
-from extensions import db
+from extensions import db, limiter
 from models import User
 from routes.common import error, success
 
@@ -18,6 +18,7 @@ def csrf_token():
 
 
 @bp.post("/register")
+@limiter.limit("5 per hour")
 def register():
     data = request.get_json(silent=True) or {}
     name, email, password = data.get("name"), data.get("email"), data.get("password")
@@ -40,6 +41,7 @@ def register():
 
 
 @bp.post("/login")
+@limiter.limit("10 per minute")
 def login():
     data = request.get_json(silent=True) or {}
     email, password = data.get("email"), data.get("password")

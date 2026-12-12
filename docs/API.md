@@ -13,6 +13,9 @@ All recruiter endpoints use a session cookie and require authentication. JSON re
 | GET | `/api/auth/me` | Return the signed-in recruiter. |
 
 Send the returned `csrf_token` in the `X-CSRFToken` request header for every recruiter write request.
+Registration is limited to 5 requests per hour per client address; login and retained legacy AI routes are limited to 10 per minute. Candidate invitation endpoints are limited per client address. Production must set `RATELIMIT_STORAGE_URI` to a shared store such as Redis; local development defaults to in-memory limits.
+
+Required deployment settings include `SECRET_KEY`, PostgreSQL `DATABASE_URL`, `GROQ_API_KEY` for retained legacy AI routes, and `RATELIMIT_STORAGE_URI` (for example, a private Redis URL). `PRIVATE_UPLOAD_DIR` is optional and defaults to `instance/private_uploads`; configure persistent private storage if uploaded resumes must survive instance replacement.
 
 ## Jobs
 
@@ -51,6 +54,11 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | POST | `/candidate-api/interviews/{interview_id}/complete` | Complete an in-progress interview. |
 
 The database stores only SHA-256 hashes of high-entropy invitation tokens. Each request must match both the interview ID and token hash, so changing the ID cannot select another session. Expired or revoked tokens return `410`; unknown or mismatched credentials return `404`.
+Candidate state polling is read-only and does not increment invitation usage. The usage count records authenticated start, response, and completion actions. Completed interviews reject further turns, responses, and revocation changes.
+
+## Legacy routes
+
+`/chat`, `/generate_question`, `/ask-question`, and `/upload_resume` are retained for the existing interface and require a recruiter session, CSRF token, and rate limit. They are not public candidate invitation APIs.
 
 ## Evaluations
 

@@ -4,25 +4,30 @@ import unittest
 from unittest.mock import patch
 
 import app
-from extensions import db
+from extensions import db, limiter
 from models import User
 
 
 class InterviewRequestTests(unittest.TestCase):
     def setUp(self):
+        limiter.reset()
         self.temp = tempfile.TemporaryDirectory()
         self.test_app = app.create_app({
             "TESTING": True,
             "SECRET_KEY": "test-secret-key",
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
             "WTF_CSRF_ENABLED": True,
-            "PRIVATE_UPLOAD_DIR": self.temp.name,
+            "PRIVATE_UPLOAD_DIR": f"{self.temp.name}/uploads",
         })
         with self.test_app.app_context():
             db.create_all()
         self.client = self.test_app.test_client()
         self.csrf = self.client.get("/api/auth/csrf").get_json()["data"]["csrf_token"]
         self.headers = {"X-CSRFToken": self.csrf}
+        self.client.post("/api/auth/register", json={
+            "name": "Legacy Recruiter", "email": "legacy@example.com",
+            "password": "correct horse battery",
+        }, headers=self.headers)
 
     def tearDown(self):
         with self.test_app.app_context():
@@ -71,6 +76,33 @@ class InterviewRequestTests(unittest.TestCase):
         prompt = captured["messages"][0]["content"]
         self.assertIn("Candidate A", prompt)
         self.assertIn("Backend Engineer", prompt)
+
+    def test_legacy_endpoints_require_recruiter_authentication(self):
+        client = self.test_app.test_client()
+        csrf = client.get("/api/auth/csrf").get_json()["data"]["csrf_token"]
+        headers = {"X-CSRFToken": csrf}
+        for path, payload in (("/chat", {}), ("/generate_question", {}),
+                              ("/ask-question", {}), ("/upload_resume", {})):
+            response = client.post(path, json=payload, headers=headers)
+            self.assertEqual(response.status_code, 401, path)
+
+    def test_rate_limited_authentication_endpoint(self):
+        responses = [self.client.post("/api/auth/login", json={
+            "email": "legacy@example.com", "password": "incorrect password",
+        }, headers=self.headers) for _ in range(11)]
+        self.assertTrue(any(response.status_code == 429 for response in responses))
+
+    def test_registration_endpoint_is_rate_limited(self):
+        responses = [self.client.post("/api/auth/register", json={
+            "name": f"Recruiter {index}", "email": f"r{index}@example.com",
+            "password": "long enough password",
+        }, headers=self.headers) for index in range(6)]
+        self.assertTrue(any(response.status_code == 429 for response in responses))
+
+    def test_legacy_ai_endpoints_are_rate_limited_after_authentication(self):
+        responses = [self.client.post("/generate_question", json={}, headers=self.headers)
+                     for _ in range(11)]
+        self.assertTrue(any(response.status_code == 429 for response in responses))
 
     def test_resume_upload_rejects_unsupported_extension(self):
         response = self.client.post(

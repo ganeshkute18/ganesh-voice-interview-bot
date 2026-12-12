@@ -2,6 +2,8 @@ import io
 import os
 import re
 from flask import Blueprint, Flask, request, jsonify, render_template
+from flask_login import login_required
+from extensions import limiter
 from groq import Groq
 import pdfplumber
 from docx import Document
@@ -163,6 +165,8 @@ def set_job():
 
 
 @legacy_bp.route("/chat", methods=["POST"])
+@login_required
+@limiter.limit("10 per minute")
 def chat():
     data = request.get_json(silent=True) or {}
     user_message = data.get("message", "")
@@ -205,6 +209,8 @@ def chat():
 
 
 @legacy_bp.route("/upload_resume", methods=["POST"])
+@login_required
+@limiter.limit("20 per hour")
 def upload_resume():
     if "file" not in request.files:
         return jsonify({"error": "No file provided."}), 400
@@ -230,6 +236,8 @@ def upload_resume():
 
 
 @legacy_bp.route("/generate_question", methods=["POST"])
+@login_required
+@limiter.limit("10 per minute")
 def generate_question_route():
     data = request.get_json() or {}
     resume_text = data.get("resume_text", "").strip()
@@ -246,6 +254,8 @@ def generate_question_route():
 
 
 @legacy_bp.route("/ask-question", methods=["POST"])
+@login_required
+@limiter.limit("10 per minute")
 def ask_question():
     data = request.get_json(silent=True) or {}
     resume_text = data.get("resume_text", "").strip()
@@ -298,7 +308,7 @@ def create_app(test_config=None):
     from flask import request
     from werkzeug.exceptions import HTTPException
 
-    from extensions import csrf, db, login_manager, migrate
+    from extensions import csrf, db, limiter, login_manager, migrate
     from models import User
     from routes.auth import bp as auth_bp
     from routes.candidates import bp as candidates_bp
@@ -323,6 +333,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true",
         PRIVATE_UPLOAD_DIR=os.environ.get("PRIVATE_UPLOAD_DIR") or os.path.join(application.instance_path, "private_uploads"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+        RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
     )
     if test_config:
         application.config.update(test_config)
@@ -330,6 +341,8 @@ def create_app(test_config=None):
         raise RuntimeError("SECRET_KEY must be configured in production.")
     if (os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true") and application.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
         raise RuntimeError("DATABASE_URL must use PostgreSQL in production.")
+    if (os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true") and application.config["RATELIMIT_STORAGE_URI"].startswith("memory://"):
+        raise RuntimeError("RATELIMIT_STORAGE_URI must use a shared production store such as Redis.")
     if application.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
         application.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {}).setdefault(
             "connect_args", {"check_same_thread": False}
@@ -338,6 +351,7 @@ def create_app(test_config=None):
     db.init_app(application)
     migrate.init_app(application, db)
     login_manager.init_app(application)
+    limiter.init_app(application)
     csrf.init_app(application)
     application.extensions["private_storage"] = storage_from_config(application.config)
 
@@ -358,7 +372,9 @@ def create_app(test_config=None):
 
     @application.errorhandler(HTTPException)
     def handle_http_error(exc):
-        if request.path.startswith("/api/") or request.path.startswith("/candidate-api/"):
+        if request.path.startswith("/api/") or request.path.startswith("/candidate-api/") or request.path in {
+            "/chat", "/generate_question", "/ask-question", "/upload_resume"
+        }:
             return jsonify({"ok": False, "error": {"message": exc.description}}), exc.code
         return exc
 

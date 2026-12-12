@@ -4,14 +4,42 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, request
 from flask_login import current_user, login_required
-from sqlalchemy import func
+from sqlalchemy import case, func, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from extensions import db
+from extensions import db, limiter
 from models import Application, Interview, InterviewTurn, Job
 from routes.common import error, interview_json, iso, success
 
 bp = Blueprint("interviews", __name__, url_prefix="/api/interviews")
 candidate_bp = Blueprint("candidate_interviews", __name__, url_prefix="/candidate-api/interviews")
+
+
+def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invitation_use=False):
+    """Allocate and insert one turn atomically against the interview row."""
+    try:
+        result = db.session.execute(
+            update(Interview).where(Interview.id == interview_id,
+                                    Interview.status.in_(allowed_statuses)).values(
+                turn_sequence=Interview.turn_sequence + 1,
+                **({"invitation_use_count": Interview.invitation_use_count + 1,
+                    "invitation_last_used_at": datetime.now(timezone.utc)} if count_invitation_use else {}),
+            )
+            .returning(Interview.turn_sequence)
+        )
+        sequence = result.scalar_one_or_none()
+        if sequence is None:
+            db.session.rollback()
+            return None, "Interview is not accepting turns."
+        turn = InterviewTurn(interview_id=interview_id, sequence_number=sequence,
+                             speaker=speaker, message=message)
+        db.session.add(turn)
+        db.session.flush()
+        db.session.commit()
+        return turn, None
+    except (IntegrityError, OperationalError):
+        db.session.rollback()
+        return None, "A concurrent interview update conflicted. Please retry."
 
 
 def digest_token(token):
@@ -117,11 +145,10 @@ def add_interviewer_turn(interview_id):
         return error("message must contain 1 to 12000 characters.", 400)
     if interview.status not in {"invited", "scheduled", "in_progress"}:
         return error("Interview is not accepting turns.", 409)
-    sequence = db.session.query(func.max(InterviewTurn.sequence_number)).filter_by(interview_id=interview.id).scalar() or 0
-    turn = InterviewTurn(interview_id=interview.id, sequence_number=sequence + 1,
-                         speaker="interviewer", message=message.strip())
-    db.session.add(turn)
-    db.session.commit()
+    turn, issue = allocate_turn(interview.id, "interviewer", message.strip(),
+                                {"invited", "scheduled", "in_progress"})
+    if issue:
+        return error(issue, 409)
     return success({"sequence_number": turn.sequence_number, "speaker": turn.speaker,
                     "message": turn.message, "timestamp": iso(turn.timestamp)}, 201)
 
@@ -132,8 +159,15 @@ def revoke_interview(interview_id):
     interview = recruiter_interview(interview_id)
     if interview is None:
         return error("Interview not found.", 404)
-    interview.invitation_revoked_at = datetime.now(timezone.utc)
-    interview.status = "cancelled"
+    if interview.status == "completed":
+        return error("Completed interviews cannot be modified.", 409)
+    now = datetime.now(timezone.utc)
+    changed = db.session.execute(update(Interview).where(
+        Interview.id == interview.id, Interview.status != "completed"
+    ).values(invitation_revoked_at=now, status="cancelled")).rowcount
+    if not changed:
+        db.session.rollback()
+        return error("Completed interviews cannot be modified.", 409)
     db.session.commit()
     return success(interview_json(interview, include_token_state=True))
 
@@ -145,6 +179,7 @@ def require_token_route_segment():
 
 
 @candidate_bp.get("/<int:interview_id>")
+@limiter.limit("60 per minute")
 def candidate_state(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -152,9 +187,6 @@ def candidate_state(interview_id):
     issue = check_invitation(interview)
     if issue:
         return error(*issue)
-    interview.invitation_use_count += 1
-    interview.invitation_last_used_at = datetime.now(timezone.utc)
-    db.session.commit()
     turns = [{"sequence_number": turn.sequence_number, "speaker": turn.speaker,
               "message": turn.message, "timestamp": iso(turn.timestamp)} for turn in interview.turns]
     return success({"id": interview.id, "status": interview.status,
@@ -165,6 +197,7 @@ def candidate_state(interview_id):
 
 
 @candidate_bp.post("/<int:interview_id>/start")
+@limiter.limit("30 per minute")
 def candidate_start(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -174,16 +207,24 @@ def candidate_start(interview_id):
         return error(*issue)
     if interview.status == "completed":
         return error("Interview has already been completed.", 409)
-    if interview.started_at is None:
-        interview.started_at = datetime.now(timezone.utc)
-    interview.status = "in_progress"
-    interview.invitation_use_count += 1
-    interview.invitation_last_used_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    changed = db.session.execute(update(Interview).where(
+        Interview.id == interview.id, Interview.status.in_({"invited", "scheduled", "in_progress"})
+    ).values(
+        started_at=func.coalesce(Interview.started_at, now), status="in_progress",
+        invitation_use_count=Interview.invitation_use_count + case((Interview.started_at.is_(None), 1), else_=0),
+        invitation_last_used_at=case((Interview.started_at.is_(None), now), else_=Interview.invitation_last_used_at),
+    )).rowcount
+    if not changed:
+        db.session.rollback()
+        return error("Interview is no longer available.", 409)
+    db.session.refresh(interview)
     db.session.commit()
     return success({"id": interview.id, "status": interview.status, "started_at": iso(interview.started_at)})
 
 
 @candidate_bp.post("/<int:interview_id>/responses")
+@limiter.limit("60 per minute")
 def candidate_response(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -197,18 +238,16 @@ def candidate_response(interview_id):
     message = data.get("message")
     if not isinstance(message, str) or not message.strip() or len(message) > 12000:
         return error("message must contain 1 to 12000 characters.", 400)
-    sequence = db.session.query(func.max(InterviewTurn.sequence_number)).filter_by(interview_id=interview.id).scalar() or 0
-    turn = InterviewTurn(interview_id=interview.id, sequence_number=sequence + 1,
-                         speaker="candidate", message=message.strip())
-    db.session.add(turn)
-    interview.invitation_use_count += 1
-    interview.invitation_last_used_at = datetime.now(timezone.utc)
-    db.session.commit()
+    turn, issue = allocate_turn(interview.id, "candidate", message.strip(), {"in_progress"},
+                                count_invitation_use=True)
+    if issue:
+        return error(issue, 409)
     return success({"sequence_number": turn.sequence_number, "speaker": turn.speaker,
                     "timestamp": iso(turn.timestamp)}, 201)
 
 
 @candidate_bp.post("/<int:interview_id>/complete")
+@limiter.limit("20 per minute")
 def candidate_complete(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -218,13 +257,17 @@ def candidate_complete(interview_id):
         return error(*issue)
     if interview.status != "in_progress":
         return error("Interview is not in progress.", 409)
-    interview.status = "completed"
-    interview.completed_at = datetime.now(timezone.utc)
-    interview.invitation_use_count += 1
-    interview.invitation_last_used_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    changed = db.session.execute(update(Interview).where(
+        Interview.id == interview.id, Interview.status == "in_progress"
+    ).values(status="completed", completed_at=now,
+             invitation_use_count=Interview.invitation_use_count + 1,
+             invitation_last_used_at=now)).rowcount
+    if not changed:
+        db.session.rollback()
+        return error("Interview is not in progress.", 409)
+    interview.application.application_status = "interview"
     db.session.commit()
-    application = interview.application
-    application.application_status = "interview"
-    db.session.commit()
+    db.session.refresh(interview)
     return success({"id": interview.id, "status": interview.status,
                     "completed_at": iso(interview.completed_at)})
