@@ -1,7 +1,7 @@
 """create recruiter interview platform schema
 
 Revision ID: cea117941e08
-Revises: 
+Revises:
 Create Date: 2026-12-12 18:57:21.434531
 
 """
