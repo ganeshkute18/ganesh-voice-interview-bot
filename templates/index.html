@@ -453,7 +453,16 @@
         const res = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message, history }),
+          body: JSON.stringify({
+            message,
+            history,
+            resume_text: resumeOutput.value,
+            job: {
+              role: jobRole.value.trim(),
+              description: jobDescription.value.trim(),
+              skills: skills.value.split(",").map(skill => skill.trim()).filter(Boolean),
+            },
+          }),
         });
         const data = await res.json();
         if (data.reply) {
@@ -526,7 +535,7 @@
           statusEl.textContent = data.error || "Unable to save job profile.";
           return;
         }
-        statusEl.textContent = "Job profile saved.";
+        statusEl.textContent = "Job profile validated for this interview.";
       } catch (err) {
         console.error(err);
         statusEl.textContent = "Network error while saving.";

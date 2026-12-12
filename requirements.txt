@@ -1,5 +1,4 @@
 flask
-flask-cors
 groq
 gunicorn
 pdfplumber

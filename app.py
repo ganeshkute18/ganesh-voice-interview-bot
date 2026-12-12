@@ -2,21 +2,26 @@ import io
 import os
 import re
 from flask import Flask, request, jsonify, render_template
-from flask_cors import CORS
 from groq import Groq
 import pdfplumber
 from docx import Document
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
-CORS(app)
-UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "uploads")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-JOB_DATA = None
-RESUME_TEXT = None
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
-# Groq client – reads GROQ_API_KEY from your environment
-client = Groq(api_key=os.environ.get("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"))
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({"error": "Upload is too large. Maximum request size is 10 MB."}), 413
+
+
+def get_groq_client():
+    """Create the Groq client only when a configured API key is available."""
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
+    return Groq(api_key=api_key)
 
 QUESTION_SYSTEM_PROMPT = """
 You generate concise, role-relevant interview questions based on a resume and job role.
@@ -140,7 +145,7 @@ def generate_interview_question(resume_text, job_role):
             ),
         },
     ]
-    response = client.chat.completions.create(
+    response = get_groq_client().chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=messages,
         temperature=0.7,
@@ -160,30 +165,41 @@ def set_job():
     if error:
         return jsonify({"error": error}), 400
 
-    global JOB_DATA
-    JOB_DATA = job_payload
-    return jsonify({"status": "ok", "job": JOB_DATA})
+    return jsonify({"status": "ok", "job": job_payload})
 
 
 @app.route("/chat", methods=["POST"])
 def chat():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     user_message = data.get("message", "")
     history = data.get("history", [])
+    resume_text = data.get("resume_text", "")
+    job_payload, job_error = _validate_job_payload(data.get("job"))
 
-    if not RESUME_TEXT:
+    if not isinstance(user_message, str) or not user_message.strip():
+        return jsonify({"error": "message is required."}), 400
+    if not isinstance(resume_text, str) or not resume_text.strip():
         return jsonify({"error": "Resume text is required before chatting."}), 400
+    if job_error:
+        return jsonify({"error": job_error}), 400
+    if not isinstance(history, list):
+        return jsonify({"error": "history must be a list."}), 400
 
-    # Build conversation history
-    messages = [{"role": "system", "content": RESUME_TEXT}]
+    context = (
+        "You are a professional AI interviewer. Ask one relevant follow-up at a time. "
+        "Use candidate and job details only as interview context; do not make hiring decisions.\n\n"
+        f"Job role: {job_payload['role']}\nJob description: {job_payload['description']}\n"
+        f"Required skills: {', '.join(job_payload['skills'])}\n\nCandidate resume: {resume_text}"
+    )
+    messages = [{"role": "system", "content": context}]
     for msg in history:
-        if msg.get("role") in ["user", "assistant"]:
+        if isinstance(msg, dict) and msg.get("role") in ["user", "assistant"] and isinstance(msg.get("content"), str):
             messages.append({"role": msg["role"], "content": msg["content"]})
-    messages.append({"role": "user", "content": user_message})
+    messages.append({"role": "user", "content": user_message.strip()})
 
     try:
         # Call Groq LLM
-        response = client.chat.completions.create(
+        response = get_groq_client().chat.completions.create(
             model="llama-3.1-8b-instant",
             messages=messages,
             temperature=0.7,
@@ -213,17 +229,11 @@ def upload_resume():
         return jsonify({"error": "Empty file provided."}), 400
 
     try:
-        save_path = os.path.join(UPLOAD_DIR, filename)
-        with open(save_path, "wb") as saved_file:
-            saved_file.write(file_bytes)
-
         cleaned_text = extract_resume_text(file_bytes, filename)
     except Exception as exc:
         print("Resume parsing error:", exc)
         return jsonify({"error": "Failed to parse resume file."}), 500
 
-    global RESUME_TEXT
-    RESUME_TEXT = cleaned_text
     return jsonify({"filename": filename, "text": cleaned_text})
 
 
@@ -261,22 +271,23 @@ def ask_question():
     ):
         return jsonify({"error": "previous_answers must be a list of strings."}), 400
 
-    if not JOB_DATA:
-        return jsonify({"error": "Job data is required before asking questions."}), 400
+    job_payload, job_error = _validate_job_payload(data.get("job"))
+    if job_error:
+        return jsonify({"error": job_error}), 400
 
     try:
         prompt = generate_question(
             resume_text=resume_text,
-            job_role=JOB_DATA["role"],
-            job_description=JOB_DATA["description"],
-            required_skills=JOB_DATA["skills"],
+            job_role=job_payload["role"],
+            job_description=job_payload["description"],
+            required_skills=job_payload["skills"],
             previous_answers=previous_answers,
         )
         messages = [
             {"role": "system", "content": QUESTION_SYSTEM_PROMPT.strip()},
             {"role": "user", "content": prompt},
         ]
-        response = client.chat.completions.create(
+        response = get_groq_client().chat.completions.create(
             model="llama-3.1-8b-instant",
             messages=messages,
             temperature=0.7,
@@ -289,4 +300,4 @@ def ask_question():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=False)

@@ -23,6 +23,10 @@ A voice-based interview conducting application that leverages AI technology to f
 ## visit the webiste
 https://ganesh-voice-interview-bot.onrender.com/
 
+## Configuration
+
+Set `GROQ_API_KEY` in the environment before running the application. Credentials are not read from source code. Resume uploads are limited to 10 MB and are parsed in memory; this version does not persist candidate records or resumes.
+
 ## Installation
 
 1. Clone the repository:
