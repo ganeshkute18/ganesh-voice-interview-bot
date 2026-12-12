@@ -1,19 +1,13 @@
 import io
 import os
 import re
-from flask import Flask, request, jsonify, render_template
+from flask import Blueprint, Flask, request, jsonify, render_template
 from groq import Groq
 import pdfplumber
 from docx import Document
 from werkzeug.utils import secure_filename
 
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
-
-
-@app.errorhandler(413)
-def request_too_large(_error):
-    return jsonify({"error": "Upload is too large. Maximum request size is 10 MB."}), 413
+legacy_bp = Blueprint("legacy", __name__)
 
 
 def get_groq_client():
@@ -153,12 +147,12 @@ def generate_interview_question(resume_text, job_role):
     return response.choices[0].message.content.strip()
 
 
-@app.route("/")
+@legacy_bp.route("/")
 def index():
     return render_template("index.html")
 
 
-@app.route("/set-job", methods=["POST"])
+@legacy_bp.route("/set-job", methods=["POST"])
 def set_job():
     data = request.get_json(silent=True)
     job_payload, error = _validate_job_payload(data)
@@ -168,7 +162,7 @@ def set_job():
     return jsonify({"status": "ok", "job": job_payload})
 
 
-@app.route("/chat", methods=["POST"])
+@legacy_bp.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
     user_message = data.get("message", "")
@@ -210,7 +204,7 @@ def chat():
         return jsonify({"error": "Something went wrong on the server."}), 500
 
 
-@app.route("/upload_resume", methods=["POST"])
+@legacy_bp.route("/upload_resume", methods=["POST"])
 def upload_resume():
     if "file" not in request.files:
         return jsonify({"error": "No file provided."}), 400
@@ -235,7 +229,7 @@ def upload_resume():
     return jsonify({"filename": filename, "text": cleaned_text})
 
 
-@app.route("/generate_question", methods=["POST"])
+@legacy_bp.route("/generate_question", methods=["POST"])
 def generate_question_route():
     data = request.get_json() or {}
     resume_text = data.get("resume_text", "").strip()
@@ -251,7 +245,7 @@ def generate_question_route():
         return jsonify({"error": "Failed to generate interview question."}), 500
 
 
-@app.route("/ask-question", methods=["POST"])
+@legacy_bp.route("/ask-question", methods=["POST"])
 def ask_question():
     data = request.get_json(silent=True) or {}
     resume_text = data.get("resume_text", "").strip()
@@ -293,6 +287,97 @@ def ask_question():
         return jsonify({"question": question})
     except Exception:
         return jsonify({"error": "Failed to generate interview question."}), 500
+
+
+def create_app(test_config=None):
+    """Application factory used by Gunicorn, the Flask CLI, and tests."""
+    import os
+    import secrets
+    from datetime import timedelta
+
+    from flask import request
+    from werkzeug.exceptions import HTTPException
+
+    from extensions import csrf, db, login_manager, migrate
+    from models import User
+    from routes.auth import bp as auth_bp
+    from routes.candidates import bp as candidates_bp
+    from routes.evaluations import bp as evaluations_bp
+    from routes.interviews import bp as interviews_bp, candidate_bp
+    from routes.jobs import bp as jobs_bp
+    from services.storage import storage_from_config
+
+    application = Flask(__name__, instance_relative_config=True)
+    database_url = os.environ.get("DATABASE_URL", "sqlite:///interview.db")
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+    elif database_url.startswith("postgresql://"):
+        database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
+    application.config.from_mapping(
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+        SQLALCHEMY_DATABASE_URI=database_url,
+        SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true",
+        PRIVATE_UPLOAD_DIR=os.environ.get("PRIVATE_UPLOAD_DIR") or os.path.join(application.instance_path, "private_uploads"),
+        MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+    )
+    if test_config:
+        application.config.update(test_config)
+    if (os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true") and not os.environ.get("SECRET_KEY") and not (test_config and test_config.get("SECRET_KEY")):
+        raise RuntimeError("SECRET_KEY must be configured in production.")
+    if (os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true") and application.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
+        raise RuntimeError("DATABASE_URL must use PostgreSQL in production.")
+    if application.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
+        application.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {}).setdefault(
+            "connect_args", {"check_same_thread": False}
+        )
+
+    db.init_app(application)
+    migrate.init_app(application, db)
+    login_manager.init_app(application)
+    csrf.init_app(application)
+    application.extensions["private_storage"] = storage_from_config(application.config)
+
+    @login_manager.user_loader
+    def load_user(user_id):
+        try:
+            return db.session.get(User, int(user_id))
+        except (TypeError, ValueError):
+            return None
+
+    @login_manager.unauthorized_handler
+    def unauthorized():
+        return jsonify({"ok": False, "error": {"message": "Authentication is required."}}), 401
+
+    @application.errorhandler(413)
+    def payload_too_large(_exc):
+        return jsonify({"ok": False, "error": {"message": "Upload is too large. Maximum request size is 10 MB."}}), 413
+
+    @application.errorhandler(HTTPException)
+    def handle_http_error(exc):
+        if request.path.startswith("/api/") or request.path.startswith("/candidate-api/"):
+            return jsonify({"ok": False, "error": {"message": exc.description}}), exc.code
+        return exc
+
+    @application.errorhandler(Exception)
+    def handle_unexpected_error(_exc):
+        return jsonify({"ok": False, "error": {"message": "An unexpected server error occurred."}}), 500
+
+    application.register_blueprint(auth_bp)
+    application.register_blueprint(jobs_bp)
+    application.register_blueprint(candidates_bp)
+    application.register_blueprint(interviews_bp)
+    application.register_blueprint(candidate_bp)
+    application.register_blueprint(evaluations_bp)
+    application.register_blueprint(legacy_bp)
+    csrf.exempt(candidate_bp)
+    return application
+
+
+app = create_app()
 
 
 if __name__ == "__main__":

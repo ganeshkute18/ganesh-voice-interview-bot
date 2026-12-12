@@ -329,6 +329,7 @@
   </div>
 
   <script>
+    const csrfToken = "{{ csrf_token() }}";
     const recordBtn = document.getElementById("recordBtn");
     const stopListenBtn = document.getElementById("stopListenBtn");
     const stopVoiceBtn = document.getElementById("stopVoiceBtn");
@@ -452,7 +453,7 @@
       try {
         const res = await fetch("/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
           body: JSON.stringify({
             message,
             history,
@@ -493,6 +494,7 @@
       try {
         const res = await fetch("/upload_resume", {
           method: "POST",
+          headers: { "X-CSRFToken": csrfToken },
           body: formData,
         });
         const data = await res.json();
@@ -527,7 +529,7 @@
       try {
         const res = await fetch("/set-job", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
           body: JSON.stringify(payload),
         });
         const data = await res.json();
