@@ -206,8 +206,7 @@ def chat():
         )
         reply = response.choices[0].message.content
         return jsonify({"reply": reply})
-    except Exception as e:
-        print("Error:", e)
+    except Exception:
         return jsonify({"error": "Something went wrong on the server."}), 500
 
 
@@ -230,8 +229,7 @@ def upload_resume():
 
     try:
         cleaned_text = extract_resume_text(file_bytes, filename)
-    except Exception as exc:
-        print("Resume parsing error:", exc)
+    except Exception:
         return jsonify({"error": "Failed to parse resume file."}), 500
 
     return jsonify({"filename": filename, "text": cleaned_text})
@@ -249,8 +247,7 @@ def generate_question_route():
     try:
         question = generate_interview_question(resume_text, job_role)
         return jsonify({"question": question})
-    except Exception as exc:
-        print("Question generation error:", exc)
+    except Exception:
         return jsonify({"error": "Failed to generate interview question."}), 500
 
 
@@ -294,8 +291,7 @@ def ask_question():
         )
         question = response.choices[0].message.content.strip()
         return jsonify({"question": question})
-    except Exception as exc:
-        print("Ask-question error:", exc)
+    except Exception:
         return jsonify({"error": "Failed to generate interview question."}), 500
 
 
