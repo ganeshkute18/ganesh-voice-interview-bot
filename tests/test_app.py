@@ -1,4 +1,5 @@
 import io
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -9,12 +10,13 @@ from models import User
 
 class InterviewRequestTests(unittest.TestCase):
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
         self.test_app = app.create_app({
             "TESTING": True,
             "SECRET_KEY": "test-secret-key",
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
             "WTF_CSRF_ENABLED": True,
-            "PRIVATE_UPLOAD_DIR": ".test-private-uploads",
+            "PRIVATE_UPLOAD_DIR": self.temp.name,
         })
         with self.test_app.app_context():
             db.create_all()
@@ -26,6 +28,8 @@ class InterviewRequestTests(unittest.TestCase):
         with self.test_app.app_context():
             db.session.remove()
             db.drop_all()
+            db.engine.dispose()
+        self.temp.cleanup()
 
     def test_chat_requires_request_scoped_context(self):
         response = self.client.post("/chat", json={"message": "Hello"}, headers=self.headers)
