@@ -3,6 +3,7 @@ flask-login
 flask-migrate
 flask-sqlalchemy
 flask-wtf
+Flask-Limiter[redis]
 groq
 gunicorn
 pdfplumber

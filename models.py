@@ -98,6 +98,7 @@ class Interview(db.Model):
     invitation_expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
     invitation_revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
     invitation_use_count = db.Column(db.Integer, nullable=False, default=0)
+    turn_sequence = db.Column(db.Integer, nullable=False, default=0)
     invitation_last_used_at = db.Column(db.DateTime(timezone=True), nullable=True)
     status = db.Column(db.String(24), nullable=False, default="invited", index=True)
     scheduled_at = db.Column(db.DateTime(timezone=True), nullable=True)
