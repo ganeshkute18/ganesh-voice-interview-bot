@@ -208,6 +208,12 @@ def candidate_start(interview_id):
     if interview.status == "completed":
         return error("Interview has already been completed.", 409)
     now = datetime.now(timezone.utc)
+    if interview.scheduled_at is not None:
+        scheduled_at = interview.scheduled_at
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        if now < scheduled_at:
+            return error("This interview cannot start before its scheduled time.", 409)
     changed = db.session.execute(update(Interview).where(
         Interview.id == interview.id, Interview.status.in_({"invited", "scheduled", "in_progress"})
     ).values(
