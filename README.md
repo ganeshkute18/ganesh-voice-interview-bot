@@ -15,6 +15,8 @@ Ganesh Voice Interview Bot is a recruiter workspace for managing open roles, can
 
 Candidate invitation URLs open a separate response page. The page reads the one-time token from the URL fragment and uses the bearer-token candidate API. Recruiters authenticate with the existing session cookie and CSRF protection. The legacy interview console remains available at `/legacy`.
 
+Scheduled candidate interviews become startable at their configured time. Both the candidate page and Flask API prevent early starts; invitations without a schedule can start immediately.
+
 The application does not seed example candidates, jobs, interviews, evaluation results, or analytics. Empty states appear until recruiters add records.
 
 ## Local development

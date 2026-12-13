@@ -49,11 +49,13 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | POST | `/api/interviews/{interview_id}/turns` | Persist an interviewer turn. JSON: `message`. |
 | POST | `/api/interviews/{interview_id}/revoke` | Revoke the invitation and cancel the interview. |
 | GET | `/candidate-api/interviews/{interview_id}` | Validate the bearer invitation and retrieve its interview state/history. |
-| POST | `/candidate-api/interviews/{interview_id}/start` | Start or resume the invited interview. |
+| POST | `/candidate-api/interviews/{interview_id}/start` | Start or resume the invited interview. A scheduled interview cannot start before its timezone-aware `scheduled_at` time (HTTP 409). |
 | POST | `/candidate-api/interviews/{interview_id}/responses` | Save one candidate response. JSON: `message`. |
 | POST | `/candidate-api/interviews/{interview_id}/complete` | Complete an in-progress interview. |
 
 The database stores only SHA-256 hashes of high-entropy invitation tokens. Each request must match both the interview ID and token hash, so changing the ID cannot select another session. Expired or revoked tokens return `410`; unknown or mismatched credentials return `404`.
+
+Scheduled interviews cannot be started before their timezone-aware `scheduled_at` timestamp. The candidate page displays the scheduled time and disables its start action until then; the API enforces the same rule for direct requests. Unscheduled invitations can start immediately.
 Candidate state polling is read-only and does not increment invitation usage. The usage count records authenticated start, response, and completion actions. Completed interviews reject further turns, responses, and revocation changes.
 
 ## Legacy routes

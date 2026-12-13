@@ -6,5 +6,6 @@ instance/
 uploads/
 frontend/node_modules/
 frontend/.env.local
+frontend/tsconfig.tsbuildinfo
 *.sqlite
 *.sqlite3
