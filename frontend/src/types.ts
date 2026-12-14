@@ -52,6 +52,24 @@ export interface InterviewTurn {
   speaker: 'interviewer' | 'candidate' | 'system'
   message: string
   timestamp: string | null
+  turn_metadata?: { kind?: string; competency_id?: string | null; objective?: string | null } | null
+}
+
+export interface PlannedCompetency {
+  id: string
+  name: string
+  description: string
+  category: string
+  minutes: number
+  question_objective: string
+  resume_areas: string[]
+}
+
+export interface InterviewPlan {
+  objective: string
+  role_summary: string
+  competencies: PlannedCompetency[]
+  allocated_minutes: number
 }
 
 export interface Interview {
@@ -68,6 +86,16 @@ export interface Interview {
   invitation_revoked?: boolean
   invitation_use_count?: number
   turns?: InterviewTurn[]
+  interview_plan?: InterviewPlan | null
+  current_stage?: string
+  current_competency?: string | null
+  current_objective?: string | null
+  primary_question_count?: number
+  current_followup_count?: number
+  total_question_count?: number
+  covered_competencies?: string[]
+  progress?: number
+  ai_metadata?: Record<string, unknown>
 }
 
 export interface InvitationCreated extends Interview {
@@ -94,4 +122,11 @@ export interface CandidateInterviewState {
   candidate_name: string
   job: { title: string; description: string; interview_duration: number }
   turns: InterviewTurn[]
+  progress: number
+  covered_competencies: string[]
+  total_competencies: number
+  total_question_count: number
+  max_questions: number
+  current_stage: string
+  awaiting_next_question: boolean
 }

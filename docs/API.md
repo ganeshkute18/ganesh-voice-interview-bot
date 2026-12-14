@@ -1,4 +1,4 @@
-# Phase 2 API
+# Flask API and interview intelligence
 
 All recruiter endpoints use a session cookie and require authentication. JSON responses use `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "message": ... } }`. Cookie-authenticated `POST`, `PATCH`, `PUT`, and `DELETE` requests require the CSRF token described below. Candidate interview endpoints authenticate only with an `Authorization: Bearer <token>` header and do not use recruiter cookies. The returned invitation path places the secret in a URL fragment; browsers do not send fragments in HTTP requests or access-log paths. The candidate interview page reads the fragment and passes the token as a bearer header.
 
@@ -15,7 +15,7 @@ All recruiter endpoints use a session cookie and require authentication. JSON re
 Send the returned `csrf_token` in the `X-CSRFToken` request header for every recruiter write request.
 Registration is limited to 5 requests per hour per client address; login and retained legacy AI routes are limited to 10 per minute. Candidate invitation endpoints are limited per client address. Production must set `RATELIMIT_STORAGE_URI` to a shared store such as Redis; local development defaults to in-memory limits.
 
-Required deployment settings include `SECRET_KEY`, PostgreSQL `DATABASE_URL`, `GROQ_API_KEY` for retained legacy AI routes, and `RATELIMIT_STORAGE_URI` (for example, a private Redis URL). `PRIVATE_UPLOAD_DIR` is optional and defaults to `instance/private_uploads`; configure persistent private storage if uploaded resumes must survive instance replacement.
+Required deployment settings include `SECRET_KEY`, PostgreSQL `DATABASE_URL`, `GROQ_API_KEY` for contextual interviews and retained legacy AI routes, and `RATELIMIT_STORAGE_URI` (for example, a private Redis URL). `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. `PRIVATE_UPLOAD_DIR` is optional and defaults to `instance/private_uploads`; configure persistent private storage if uploaded resumes must survive instance replacement.
 
 ## Jobs
 
@@ -45,17 +45,27 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET, POST | `/api/interviews` | List owned interviews; create an invitation from an owned `application_id`. Optional `scheduled_at` must be timezone-aware ISO 8601. `expires_in_hours` is 1–720 (default 168). The raw `invitation_token` is returned only at creation. |
-| GET | `/api/interviews/{interview_id}` | Read owned interview state and ordered turns. |
+| GET | `/api/interviews/{interview_id}` | Read owned interview state, persisted plan, competency progress, provider metadata, and ordered turns. |
+| POST | `/api/interviews/{interview_id}/prepare` | Generate and persist an interview plan for an owned interview that has not started. Requires recruiter session and CSRF. Limited to 5/minute. |
 | POST | `/api/interviews/{interview_id}/turns` | Persist an interviewer turn. JSON: `message`. |
 | POST | `/api/interviews/{interview_id}/revoke` | Revoke the invitation and cancel the interview. |
 | GET | `/candidate-api/interviews/{interview_id}` | Validate the bearer invitation and retrieve its interview state/history. |
-| POST | `/candidate-api/interviews/{interview_id}/start` | Start or resume the invited interview. A scheduled interview cannot start before its timezone-aware `scheduled_at` time (HTTP 409). |
-| POST | `/candidate-api/interviews/{interview_id}/responses` | Save one candidate response. JSON: `message`. |
-| POST | `/candidate-api/interviews/{interview_id}/complete` | Complete an in-progress interview. |
+| POST | `/candidate-api/interviews/{interview_id}/start` | Start or resume the AI interview. Creates a plan if needed and saves the opening question atomically. A scheduled interview cannot start before its timezone-aware `scheduled_at` time (HTTP 409). Limited to 5/minute. |
+| POST | `/candidate-api/interviews/{interview_id}/responses` | Save one candidate response and attempt the next contextual question. JSON: `message`, `client_turn_id` (UUID idempotency key). The response remains saved if Groq is unavailable; `next_question_pending` indicates a retry is needed. Limited to 10/minute. |
+| POST | `/candidate-api/interviews/{interview_id}/next-question` | Retry generation after a saved response or provider failure. Does not generate a duplicate if a question is already present. Limited to 10/minute. |
+| POST | `/candidate-api/interviews/{interview_id}/complete` | Generate and persist a polite closing turn, then complete an in-progress AI interview. Limited to 5/minute. |
 
 The database stores only SHA-256 hashes of high-entropy invitation tokens. Each request must match both the interview ID and token hash, so changing the ID cannot select another session. Expired or revoked tokens return `410`; unknown or mismatched credentials return `404`.
 
 Scheduled interviews cannot be started before their timezone-aware `scheduled_at` timestamp. The candidate page displays the scheduled time and disables its start action until then; the API enforces the same rule for direct requests. Unscheduled invitations can start immediately.
+
+### AI interview flow
+
+Recruiters may call the owned `prepare` endpoint before the candidate begins. Alternatively, the invitation-authenticated candidate `start` endpoint prepares the plan and the opening question together. Both writes are persisted only after the model output passes schema validation. A started plan is never overwritten. Candidate responses are stored first; the server then generates the next single question. If generation fails, refresh state and call `next-question`; the saved response is not submitted a second time. `client_turn_id` makes response retries idempotent. Conditional updates against the interview turn counter prevent concurrent requests from creating duplicate question sequence numbers.
+
+The plan contains an interview objective, role summary, job-related competencies, question objectives, categories, approximate minutes, and relevant resume areas. Candidate APIs expose progress and the conversation but never the plan, full resume, prompts, or provider metadata. Context is bounded and omits direct identifiers; resume text and answers are passed as untrusted evidence, not instructions. Model output is parsed as JSON and checked server-side. Timeouts and provider retries are bounded; retries are configurable and capped at two. Defaults are two follow-ups per primary question, twelve total questions, 180 minutes maximum, and 12,000 characters per response. No candidate scoring or hiring recommendation is produced.
+
+Run the complete Python suite with `.venv/Scripts/python.exe -m unittest discover -s tests -v`. Run the frontend production check with `npm run build` from `frontend/`. The frontend package does not currently define a lint script.
 Candidate state polling is read-only and does not increment invitation usage. The usage count records authenticated start, response, and completion actions. Completed interviews reject further turns, responses, and revocation changes.
 
 ## Legacy routes

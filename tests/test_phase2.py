@@ -24,6 +24,7 @@ class PhaseTwoApiTests(unittest.TestCase):
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{self.temp.name.replace(chr(92), '/')}/phase2.db",
             "WTF_CSRF_ENABLED": True,
             "PRIVATE_UPLOAD_DIR": f"{self.temp.name}/uploads",
+            "INTERVIEW_AI_ENABLED": False,
         })
         with self.test_app.app_context():
             db.create_all()
