@@ -22,6 +22,7 @@ class PhaseThreeIntegrationTests(unittest.TestCase):
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{self.temp.name.replace(chr(92), '/')}/integration.db",
             "WTF_CSRF_ENABLED": True,
             "PRIVATE_UPLOAD_DIR": os.path.join(self.temp.name, "private"),
+            "INTERVIEW_AI_ENABLED": False,
         })
         with self.app.app_context():
             db.create_all()

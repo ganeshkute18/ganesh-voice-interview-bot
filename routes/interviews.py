@@ -1,8 +1,9 @@
 import hashlib
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 from flask_login import current_user, login_required
 from sqlalchemy import case, func, update
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -10,17 +11,30 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from extensions import db, limiter
 from models import Application, Interview, InterviewTurn, Job
 from routes.common import error, interview_json, iso, success
+from services.groq_client import InterviewAIError
+from services.interview_engine import (
+    InterviewConflict,
+    InterviewStateError,
+    complete_interview_early,
+    generate_next_question,
+    prepare_plan,
+    start_interview,
+)
+from services.interview_validation import InterviewValidationError
 
 bp = Blueprint("interviews", __name__, url_prefix="/api/interviews")
 candidate_bp = Blueprint("candidate_interviews", __name__, url_prefix="/candidate-api/interviews")
 
 
-def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invitation_use=False):
+def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invitation_use=False,
+                  expected_sequence=None, client_turn_id=None):
     """Allocate and insert one turn atomically against the interview row."""
     try:
+        conditions = [Interview.id == interview_id, Interview.status.in_(allowed_statuses)]
+        if expected_sequence is not None:
+            conditions.append(Interview.turn_sequence == expected_sequence)
         result = db.session.execute(
-            update(Interview).where(Interview.id == interview_id,
-                                    Interview.status.in_(allowed_statuses)).values(
+            update(Interview).where(*conditions).values(
                 turn_sequence=Interview.turn_sequence + 1,
                 **({"invitation_use_count": Interview.invitation_use_count + 1,
                     "invitation_last_used_at": datetime.now(timezone.utc)} if count_invitation_use else {}),
@@ -30,9 +44,9 @@ def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invita
         sequence = result.scalar_one_or_none()
         if sequence is None:
             db.session.rollback()
-            return None, "Interview is not accepting turns."
+            return None, "The interview changed while your response was being saved. Refresh and retry."
         turn = InterviewTurn(interview_id=interview_id, sequence_number=sequence,
-                             speaker=speaker, message=message)
+                             speaker=speaker, message=message, client_turn_id=client_turn_id)
         db.session.add(turn)
         db.session.flush()
         db.session.commit()
@@ -129,8 +143,33 @@ def get_interview(interview_id):
     if interview is None:
         return error("Interview not found.", 404)
     turns = [{"sequence_number": turn.sequence_number, "speaker": turn.speaker,
-              "message": turn.message, "timestamp": iso(turn.timestamp)} for turn in interview.turns]
-    return success({**interview_json(interview, include_token_state=True), "turns": turns})
+              "message": turn.message, "timestamp": iso(turn.timestamp),
+              "turn_metadata": turn.turn_metadata} for turn in interview.turns]
+    return success({**interview_json(interview, include_token_state=True, include_ai_state=True), "turns": turns})
+
+
+@bp.post("/<int:interview_id>/prepare")
+@login_required
+@limiter.limit("5 per minute")
+def prepare_ai_interview(interview_id):
+    interview = recruiter_interview(interview_id)
+    if interview is None:
+        return error("Interview not found.", 404)
+    if not current_app.config.get("INTERVIEW_AI_ENABLED", True):
+        return error("AI interviews are disabled.", 503)
+    try:
+        plan = prepare_plan(interview.id)
+    except InterviewValidationError as exc:
+        return error(str(exc), 400)
+    except InterviewStateError as exc:
+        return error(str(exc), 409)
+    except InterviewConflict as exc:
+        return error(str(exc), 409)
+    except InterviewAIError as exc:
+        return error(str(exc), 503)
+    db.session.refresh(interview)
+    return success({"interview_id": interview.id, "interview_plan": plan,
+                    "current_stage": interview.current_stage})
 
 
 @bp.post("/<int:interview_id>/turns")
@@ -145,6 +184,8 @@ def add_interviewer_turn(interview_id):
         return error("message must contain 1 to 12000 characters.", 400)
     if interview.status not in {"invited", "scheduled", "in_progress"}:
         return error("Interview is not accepting turns.", 409)
+    if interview.interview_plan:
+        return error("AI interview questions are generated from the persisted plan and conversation.", 409)
     turn, issue = allocate_turn(interview.id, "interviewer", message.strip(),
                                 {"invited", "scheduled", "in_progress"})
     if issue:
@@ -189,15 +230,25 @@ def candidate_state(interview_id):
         return error(*issue)
     turns = [{"sequence_number": turn.sequence_number, "speaker": turn.speaker,
               "message": turn.message, "timestamp": iso(turn.timestamp)} for turn in interview.turns]
+    ai_enabled = current_app.config.get("INTERVIEW_AI_ENABLED", True)
+    awaiting = bool(ai_enabled and interview.status == "in_progress" and interview.turns
+                    and interview.turns[-1].speaker == "candidate")
     return success({"id": interview.id, "status": interview.status,
                     "scheduled_at": iso(interview.scheduled_at), "started_at": iso(interview.started_at),
                     "completed_at": iso(interview.completed_at), "job": {"title": interview.job.title,
                     "description": interview.job.description, "interview_duration": interview.job.interview_duration},
-                    "candidate_name": interview.candidate.name, "turns": turns})
+                    "candidate_name": interview.candidate.name, "turns": turns,
+                    "progress": interview.progress,
+                    "covered_competencies": interview.covered_competencies or [],
+                    "total_competencies": len((interview.interview_plan or {}).get("competencies", [])),
+                    "total_question_count": interview.total_question_count,
+                    "max_questions": current_app.config.get("INTERVIEW_MAX_QUESTIONS", 12),
+                    "current_stage": interview.current_stage,
+                    "awaiting_next_question": awaiting})
 
 
 @candidate_bp.post("/<int:interview_id>/start")
-@limiter.limit("30 per minute")
+@limiter.limit("5 per minute")
 def candidate_start(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -214,6 +265,20 @@ def candidate_start(interview_id):
             scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
         if now < scheduled_at:
             return error("This interview cannot start before its scheduled time.", 409)
+    if current_app.config.get("INTERVIEW_AI_ENABLED", True):
+        try:
+            start_interview(interview.id)
+        except InterviewValidationError as exc:
+            return error(str(exc), 400)
+        except InterviewStateError as exc:
+            return error(str(exc), 409)
+        except InterviewConflict as exc:
+            return error(str(exc), 409)
+        except InterviewAIError as exc:
+            return error(str(exc), 503)
+        db.session.refresh(interview)
+        return success({"id": interview.id, "status": interview.status, "started_at": iso(interview.started_at),
+                        "total_question_count": interview.total_question_count})
     changed = db.session.execute(update(Interview).where(
         Interview.id == interview.id, Interview.status.in_({"invited", "scheduled", "in_progress"})
     ).values(
@@ -230,7 +295,7 @@ def candidate_start(interview_id):
 
 
 @candidate_bp.post("/<int:interview_id>/responses")
-@limiter.limit("60 per minute")
+@limiter.limit("10 per minute")
 def candidate_response(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -242,18 +307,71 @@ def candidate_response(interview_id):
         return error("Start the interview before submitting a response.", 409)
     data = request.get_json(silent=True) or {}
     message = data.get("message")
-    if not isinstance(message, str) or not message.strip() or len(message) > 12000:
-        return error("message must contain 1 to 12000 characters.", 400)
+    maximum_response = current_app.config.get("INTERVIEW_MAX_RESPONSE_LENGTH", 12000)
+    if not isinstance(message, str) or not message.strip() or len(message) > maximum_response:
+        return error(f"message must contain 1 to {maximum_response} characters.", 400)
+    client_turn_id = None
+    if current_app.config.get("INTERVIEW_AI_ENABLED", True):
+        raw_client_id = data.get("client_turn_id")
+        try:
+            client_turn_id = str(uuid.UUID(raw_client_id))
+        except (ValueError, TypeError, AttributeError):
+            return error("client_turn_id must be a valid UUID for AI interviews.", 400)
+        existing = InterviewTurn.query.filter_by(interview_id=interview.id, client_turn_id=client_turn_id).first()
+        if existing:
+            if existing.speaker != "candidate" or existing.message != message.strip():
+                return error("client_turn_id was already used for a different response.", 409)
+            return success({"sequence_number": existing.sequence_number, "idempotent": True,
+                            "next_question_pending": bool(interview.turns and interview.turns[-1].speaker == "candidate")})
+        if not interview.turns or interview.turns[-1].speaker != "interviewer":
+            return error("Wait for the next interviewer question before submitting a response.", 409)
     turn, issue = allocate_turn(interview.id, "candidate", message.strip(), {"in_progress"},
-                                count_invitation_use=True)
+                                count_invitation_use=True,
+                                expected_sequence=interview.turn_sequence if client_turn_id else None,
+                                client_turn_id=client_turn_id)
     if issue:
         return error(issue, 409)
-    return success({"sequence_number": turn.sequence_number, "speaker": turn.speaker,
-                    "timestamp": iso(turn.timestamp)}, 201)
+    data = {"sequence_number": turn.sequence_number, "speaker": turn.speaker,
+            "timestamp": iso(turn.timestamp), "next_question_pending": False}
+    if client_turn_id:
+        try:
+            generate_next_question(interview.id)
+        except (InterviewAIError, InterviewValidationError, InterviewConflict, InterviewStateError):
+            data["next_question_pending"] = True
+        else:
+            data["next_question_pending"] = False
+    return success(data, 201)
+
+
+@candidate_bp.post("/<int:interview_id>/next-question")
+@limiter.limit("10 per minute")
+def candidate_next_question(interview_id):
+    interview = invited_interview(interview_id)
+    if interview is None:
+        return error("Invitation not found.", 404)
+    issue = check_invitation(interview)
+    if issue:
+        return error(*issue)
+    if not current_app.config.get("INTERVIEW_AI_ENABLED", True):
+        return error("AI interviews are disabled.", 503)
+    try:
+        result = generate_next_question(interview.id)
+    except InterviewValidationError as exc:
+        return error(str(exc), 422)
+    except InterviewAIError as exc:
+        return error(str(exc), 503)
+    except InterviewConflict as exc:
+        return error(str(exc), 409)
+    except InterviewStateError as exc:
+        latest = interview.turns[-1] if interview.turns else None
+        if interview.status == "in_progress" and latest and latest.speaker == "interviewer":
+            return success({"already_generated": True, "sequence_number": latest.sequence_number})
+        return error(str(exc), 409)
+    return success(result)
 
 
 @candidate_bp.post("/<int:interview_id>/complete")
-@limiter.limit("20 per minute")
+@limiter.limit("5 per minute")
 def candidate_complete(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -263,10 +381,22 @@ def candidate_complete(interview_id):
         return error(*issue)
     if interview.status != "in_progress":
         return error("Interview is not in progress.", 409)
+    if current_app.config.get("INTERVIEW_AI_ENABLED", True):
+        try:
+            completed = complete_interview_early(interview.id)
+        except InterviewValidationError as exc:
+            return error(str(exc), 422)
+        except InterviewAIError as exc:
+            return error(str(exc), 503)
+        except InterviewConflict as exc:
+            return error(str(exc), 409)
+        except InterviewStateError as exc:
+            return error(str(exc), 409)
+        return success(completed)
     now = datetime.now(timezone.utc)
     changed = db.session.execute(update(Interview).where(
         Interview.id == interview.id, Interview.status == "in_progress"
-    ).values(status="completed", completed_at=now,
+    ).values(status="completed", current_stage="completed", completed_at=now,
              invitation_use_count=Interview.invitation_use_count + 1,
              invitation_last_used_at=now)).rowcount
     if not changed:

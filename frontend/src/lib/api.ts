@@ -98,7 +98,9 @@ export const api = {
   evaluation: (id: number) => request<Evaluation>(`/api/evaluations/${id}`),
   saveEvaluation: (id: number, body: Pick<Evaluation, 'criterion_scores' | 'strengths' | 'improvement_areas' | 'summary'>) => request<Evaluation>(`/api/evaluations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   candidateInterview: (id: number, token: string) => request<CandidateInterviewState>(`/candidate-api/interviews/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
-  startCandidateInterview: (id: number, token: string) => request<{ id: number; status: string; started_at: string }>(`/candidate-api/interviews/${id}/start`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
-  submitCandidateResponse: (id: number, token: string, message: string) => request<{ sequence_number: number }>(`/candidate-api/interviews/${id}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ message }) }),
+  prepareInterviewPlan: (id: number) => request<{ interview_id: number; interview_plan: NonNullable<Interview['interview_plan']>; current_stage: string }>(`/api/interviews/${id}/prepare`, { method: 'POST', body: '{}' }),
+  startCandidateInterview: (id: number, token: string) => request<{ id: number; status: string; started_at: string; total_question_count: number }>(`/candidate-api/interviews/${id}/start`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
+  submitCandidateResponse: (id: number, token: string, message: string, client_turn_id: string) => request<{ sequence_number: number; idempotent?: boolean; next_question_pending: boolean }>(`/candidate-api/interviews/${id}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ message, client_turn_id }) }),
+  generateNextQuestion: (id: number, token: string) => request<{ completed: boolean; sequence_number: number; progress: number }>(`/candidate-api/interviews/${id}/next-question`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
   completeCandidateInterview: (id: number, token: string) => request<{ id: number; status: string }>(`/candidate-api/interviews/${id}/complete`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
 }

@@ -343,6 +343,15 @@ def create_app(test_config=None):
         PRIVATE_UPLOAD_DIR=os.environ.get("PRIVATE_UPLOAD_DIR") or os.path.join(application.instance_path, "private_uploads"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
         RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
+        INTERVIEW_AI_ENABLED=True,
+        GROQ_MODEL=os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"),
+        INTERVIEW_AI_TIMEOUT_SECONDS=int(os.environ.get("INTERVIEW_AI_TIMEOUT_SECONDS", "20")),
+        INTERVIEW_AI_RETRIES=int(os.environ.get("INTERVIEW_AI_RETRIES", "1")),
+        INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION=int(os.environ.get("INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION", "2")),
+        INTERVIEW_MAX_QUESTIONS=int(os.environ.get("INTERVIEW_MAX_QUESTIONS", "12")),
+        INTERVIEW_MAX_DURATION_MINUTES=int(os.environ.get("INTERVIEW_MAX_DURATION_MINUTES", "180")),
+        INTERVIEW_MAX_RESPONSE_LENGTH=int(os.environ.get("INTERVIEW_MAX_RESPONSE_LENGTH", "12000")),
+        INTERVIEW_CONTEXT_MAX_CHARS=int(os.environ.get("INTERVIEW_CONTEXT_MAX_CHARS", "24000")),
     )
     if test_config:
         application.config.update(test_config)

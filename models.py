@@ -100,6 +100,16 @@ class Interview(db.Model):
     invitation_use_count = db.Column(db.Integer, nullable=False, default=0)
     turn_sequence = db.Column(db.Integer, nullable=False, default=0)
     invitation_last_used_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    interview_plan = db.Column(db.JSON, nullable=True)
+    current_stage = db.Column(db.String(32), nullable=False, default="not_started")
+    current_competency = db.Column(db.String(80), nullable=True)
+    current_objective = db.Column(db.String(500), nullable=True)
+    primary_question_count = db.Column(db.Integer, nullable=False, default=0)
+    current_followup_count = db.Column(db.Integer, nullable=False, default=0)
+    total_question_count = db.Column(db.Integer, nullable=False, default=0)
+    covered_competencies = db.Column(db.JSON, nullable=False, default=list)
+    progress = db.Column(db.Float, nullable=False, default=0.0)
+    ai_metadata = db.Column(db.JSON, nullable=False, default=dict)
     status = db.Column(db.String(24), nullable=False, default="invited", index=True)
     scheduled_at = db.Column(db.DateTime(timezone=True), nullable=True)
     started_at = db.Column(db.DateTime(timezone=True), nullable=True)
@@ -116,6 +126,7 @@ class InterviewTurn(db.Model):
     __tablename__ = "interview_turns"
     __table_args__ = (
         UniqueConstraint("interview_id", "sequence_number", name="uq_interview_turn_sequence"),
+        UniqueConstraint("interview_id", "client_turn_id", name="uq_interview_turn_client_id"),
         CheckConstraint("speaker in ('interviewer','candidate','system')", name="ck_turn_speaker"),
     )
     id = db.Column(db.Integer, primary_key=True)
@@ -123,6 +134,8 @@ class InterviewTurn(db.Model):
     sequence_number = db.Column(db.Integer, nullable=False)
     speaker = db.Column(db.String(24), nullable=False)
     message = db.Column(db.Text, nullable=False)
+    turn_metadata = db.Column(db.JSON, nullable=True)
+    client_turn_id = db.Column(db.String(36), nullable=True)
     timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     interview = db.relationship("Interview", back_populates="turns")
 

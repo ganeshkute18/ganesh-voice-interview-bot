@@ -37,7 +37,7 @@ def candidate_json(candidate, include_resume=False):
     return result
 
 
-def interview_json(interview, include_token_state=False):
+def interview_json(interview, include_token_state=False, include_ai_state=False):
     result = {
         "id": interview.id, "candidate_id": interview.candidate_id, "job_id": interview.job_id,
         "application_id": interview.application_id, "status": interview.status,
@@ -48,4 +48,17 @@ def interview_json(interview, include_token_state=False):
     if include_token_state:
         result.update({"invitation_revoked": bool(interview.invitation_revoked_at),
                        "invitation_use_count": interview.invitation_use_count})
+    if include_ai_state:
+        result.update({
+            "interview_plan": interview.interview_plan,
+            "current_stage": interview.current_stage,
+            "current_competency": interview.current_competency,
+            "current_objective": interview.current_objective,
+            "primary_question_count": interview.primary_question_count,
+            "current_followup_count": interview.current_followup_count,
+            "total_question_count": interview.total_question_count,
+            "covered_competencies": interview.covered_competencies or [],
+            "progress": interview.progress,
+            "ai_metadata": interview.ai_metadata or {},
+        })
     return result

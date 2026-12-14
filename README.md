@@ -8,12 +8,15 @@ Ganesh Voice Interview Bot is a recruiter workspace for managing open roles, can
 - **Jobs:** create, update, activate, close, delete, and review applications for roles.
 - **Candidates:** search and filter candidate profiles, add candidates, upload PDF/DOCX resumes, and download resumes through the private ownership-checked endpoint.
 - **Interviews:** create candidate invitation links, view ordered conversation history, add interviewer questions, draft questions with the retained Groq endpoint, and revoke an invitation.
+- **Contextual AI interviews:** prepare a candidate-specific competency plan, then conduct a persisted text interview with one question at a time and bounded contextual follow-ups. Questions use only the owned job, candidate resume, plan, and prior turns.
 - **Evaluations:** save recruiter-entered criterion notes, strengths, areas to explore, and a summary.
 - **Candidate comparison:** compare up to three real candidate profiles side by side without ranking or fabricated scores.
 - **Reports:** view counts from persisted records and export application/interview data to CSV.
 - **Settings:** see the signed-in recruiter profile and switch between light and dark themes.
 
 Candidate invitation URLs open a separate response page. The page reads the one-time token from the URL fragment and uses the bearer-token candidate API. Recruiters authenticate with the existing session cookie and CSRF protection. The legacy interview console remains available at `/legacy`.
+
+Recruiters can prepare an AI interview plan from the interview detail page; a candidate starting an unprepared invitation also triggers plan generation. The plan is saved before use and cannot be replaced after the interview starts. Candidate responses are persisted before the next question is generated, so a provider failure never loses an answer; the candidate can retry the pending question. The engine allows two follow-ups per primary question, at most twelve questions, a maximum of 180 minutes, and responses up to 12,000 characters by default. Each job's configured interview duration may impose a lower limit.
 
 Scheduled candidate interviews become startable at their configured time. Both the candidate page and Flask API prevent early starts; invitations without a schedule can start immediately.
 
@@ -60,7 +63,9 @@ Build: pip install -r requirements.txt && flask --app app db upgrade
 Start: gunicorn app:app
 ```
 
-Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Configure `GROQ_API_KEY` if recruiters should use AI question drafting or the retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
+Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Set `GROQ_API_KEY` for contextual AI interviews and the retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
+
+AI interview tuning is server-side: `GROQ_MODEL`, `INTERVIEW_AI_TIMEOUT_SECONDS`, `INTERVIEW_AI_RETRIES`, `INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION`, `INTERVIEW_MAX_QUESTIONS`, `INTERVIEW_MAX_DURATION_MINUTES`, `INTERVIEW_MAX_RESPONSE_LENGTH`, and `INTERVIEW_CONTEXT_MAX_CHARS`. Provider calls have bounded timeouts and retries. No Groq credential or prompt is returned to the browser.
 
 When frontend code changes, run `npm ci && npm run build` from `frontend/` and commit the refreshed `frontend/dist` files with the source. This keeps the current Python runtime deployment self-contained.
 
@@ -75,9 +80,12 @@ Required production environment variables:
 - `SECRET_KEY`: stable secret for session cookies and CSRF.
 - `DATABASE_URL`: PostgreSQL on Render; SQLite defaults are for local development.
 - `RATELIMIT_STORAGE_URI`: shared store such as the Render Redis/Key Value URL.
-- `GROQ_API_KEY`: optional unless AI question drafting or legacy AI routes are used.
+- `GROQ_API_KEY`: required for contextual AI interviews and retained legacy AI routes.
+- `GROQ_MODEL`: Groq model ID; defaults to `openai/gpt-oss-120b`.
 - `PRIVATE_UPLOAD_DIR`: optional private disk/storage path for original resumes.
 
 ## Scope notes
 
-Evaluations are recruiter-entered and are not AI hiring decisions. Interview questions can be drafted through the existing Groq integration; recruiters review and save each question. Email delivery, calendar synchronization, and speech-provider integrations are not included in this phase.
+Evaluations remain recruiter-entered; the AI interviewer asks job-related questions and does not score candidates or recommend hiring decisions. Voice, transcription, speech synthesis, email delivery, and calendar synchronization are not included in this phase.
+
+Run Python tests with `.venv\Scripts\python.exe -m unittest discover -s tests -v`, frontend behavior tests with `npm test`, and type/build checks with `npm run build`. The frontend has no lint script configured. See [docs/INTERVIEW_AI_ARCHITECTURE.md](docs/INTERVIEW_AI_ARCHITECTURE.md) for the engine state flow and data boundaries.
