@@ -38,6 +38,6 @@ Configure these as environment secrets. The workflow calls `az containerapp regi
 
 ## Environment approval
 
-Configure a GitHub environment named `azure-production` with required reviewer approval. Restrict environment deployment branches to `codex/phase-10-azure-foundation` and the workflow is also guarded by an explicit branch check.
+Configure a GitHub environment named `azure-production` with required reviewer approval. Restrict environment deployment branches to `main`; the workflow is also guarded by an explicit `main` branch check.
 
 No deployment occurs from pull requests.

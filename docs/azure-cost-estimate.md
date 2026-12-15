@@ -10,6 +10,7 @@ No Azure resources or purchases are made by this repository. The estimates below
 | Key Vault | Standard, few secrets | Secret operations and data transactions |
 | Virtual Network/private DNS | 1 VNet and private DNS zone | Usually low/zero, but review region/network charges |
 | Container registry | GHCR instead of Azure Container Registry | GHCR plan/storage and egress |
+| Redis rate-limit store | Not provisioned by this template | Additional cost if Azure Managed Redis/Azure Cache for Redis is chosen |
 
 PostgreSQL is the most likely continuing cost because it remains allocated even when the application has no traffic. Container Apps scale-to-zero helps development costs.
 
