@@ -59,6 +59,8 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | POST | `/candidate-api/interviews/{interview_id}/transcription` | Multipart form with `audio` and optional configured `language`. Validates audio container, MIME, size, duration, and content, then returns a transcript and short-lived signed `voice_receipt`. Audio is not persisted. Limited to 5/minute and 20/hour. |
 | POST | `/candidate-api/interviews/{interview_id}/questions/{sequence_number}/audio` | Return generated MP3 for that persisted interviewer turn. Never accepts arbitrary candidate text. Uses private server cache and returns `Cache-Control: private, no-store`. Limited to 5/minute and 30/hour. |
 
+Candidate state responses include a privacy summary naming the configured AI and speech provider categories without exposing credentials or prompts. Raw candidate audio is not retained. Submitted text answers are persisted in interview turns and can be retried by UUID idempotency key after network or provider failures.
+
 ## Recruiter dashboard and workspace reports
 
 | Method | Path | Purpose |

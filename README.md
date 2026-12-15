@@ -17,6 +17,8 @@ Ganesh Voice Interview Bot is a recruiter workspace for managing open roles, can
 
 Candidate invitation URLs open a separate response page. The page reads the one-time token from the URL fragment and uses the bearer-token candidate API. Recruiters authenticate with the existing session cookie and CSRF protection. The legacy interview console remains available at `/legacy`.
 
+Candidates receive a secure preparation and interview room: instructions, duration, text/voice choice, optional microphone testing, persisted answers, next-question retries, and completion confirmation are handled in the invitation page. Text drafts remain in browser local storage until submitted, while raw recordings are request-scoped and not retained.
+
 Recruiters can prepare an AI interview plan from the interview detail page; a candidate starting an unprepared invitation also triggers plan generation. The plan is saved before use and cannot be replaced after the interview starts. Candidate responses are persisted before the next question is generated, so a provider failure never loses an answer; the candidate can retry the pending question. The engine allows two follow-ups per primary question, at most twelve questions, a maximum of 180 minutes, and responses up to 12,000 characters by default. Each job's configured interview duration may impose a lower limit.
 
 Scheduled candidate interviews become startable at their configured time. Both the candidate page and Flask API prevent early starts; invitations without a schedule can start immediately.

@@ -19,3 +19,13 @@ export function shouldDiscardRecordingOnHide({ hidden, recording }) {
 export function shouldPrepareQuestionAudio({ voiceMode, sequence, requestedSequence, enabled, pending }) {
   return Boolean(voiceMode && enabled && Number.isInteger(sequence) && sequence !== requestedSequence && !pending)
 }
+
+export function formatRecordingDuration(elapsedSeconds) {
+  const seconds = Math.max(0, Math.floor(Number(elapsedSeconds) || 0))
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export function candidateDraftStorageKey(interviewId) {
+  return `northstar-candidate-draft-${interviewId}`
+}

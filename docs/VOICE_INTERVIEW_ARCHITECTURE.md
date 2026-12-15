@@ -41,3 +41,5 @@ Required for real provider calls: `GROQ_API_KEY`. Provider and model settings ar
 - The configured Groq Orpheus TTS adapter currently supports English speech. STT supports provider-supported language codes configured with `VOICE_SUPPORTED_LANGUAGES`; it does not translate responses.
 - Provider calls are mocked in automated tests. This repository run does not verify a live Groq account, model access, production browser microphones, or Render deployment settings. Configure provider access and validate in a private staging interview before rollout.
 - A browser can block automatic audio playback. Candidates can press the audio player's Play control, and the question text and text interview remain available.
+- The candidate preparation screen explains duration, voice/text alternatives, microphone permission, and provider/privacy behavior before the interview starts. Microphone access is not requested automatically.
+- Text drafts are stored only in browser local storage per interview until submission, allowing a page refresh or interrupted network request to preserve an unfinished answer. Submitted answers are persisted in SQL and retried by UUID idempotency key.

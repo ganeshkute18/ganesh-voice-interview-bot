@@ -140,6 +140,11 @@ export interface CandidateInterviewState {
   max_questions: number
   current_stage: string
   awaiting_next_question: boolean
+  privacy?: {
+    raw_audio_retained: false
+    text_answers_processed_by: string
+    voice_audio_processed_by: string
+  }
 }
 
 export interface CandidateVoiceConfig {
