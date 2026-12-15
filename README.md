@@ -27,9 +27,10 @@ The application does not seed example candidates, jobs, interviews, evaluation r
 
 Use Node.js 22.12 or newer and Python 3.11 or newer.
 
-1. Install Python requirements and start the Flask service:
+1. Create a Python virtual environment, install requirements, and start the Flask service:
 
    ```powershell
+   py -3.11 -m venv .venv
    .venv\Scripts\python.exe -m pip install -r requirements.txt
    .venv\Scripts\python.exe -m flask --app app db upgrade
    .venv\Scripts\python.exe -m flask --app app run --port 5000
@@ -44,6 +45,8 @@ Use Node.js 22.12 or newer and Python 3.11 or newer.
    ```
 
 Vite proxies `/api` and `/candidate-api` to `http://127.0.0.1:5000`. Open the Vite URL it prints. Register a recruiter account to begin. A password must be at least 12 characters.
+
+Local development uses SQLite by default and does not require Azure credentials or an AI provider key. AI generation and paid speech services remain disabled until a provider key and an explicit free-tier confirmation are configured on the Flask server. The confirmation is an operator assertion; verify provider billing settings before enabling it.
 
 To produce the deployment bundle:
 
