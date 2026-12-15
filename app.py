@@ -347,6 +347,9 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true",
         PRIVATE_UPLOAD_DIR=os.environ.get("PRIVATE_UPLOAD_DIR") or os.path.join(application.instance_path, "private_uploads"),
+        STORAGE_BACKEND=os.environ.get("STORAGE_BACKEND", "local").strip().lower(),
+        AZURE_STORAGE_ACCOUNT_URL=os.environ.get("AZURE_STORAGE_ACCOUNT_URL", ""),
+        AZURE_STORAGE_CONTAINER=os.environ.get("AZURE_STORAGE_CONTAINER", ""),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
         RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
         GROQ_API_KEY=os.environ.get("GROQ_API_KEY", ""),
@@ -467,6 +470,19 @@ def create_app(test_config=None):
     application.register_blueprint(workspace_bp)
     application.register_blueprint(legacy_bp)
     csrf.exempt(candidate_bp)
+
+    @application.get("/health/live")
+    def health_live():
+        return jsonify({"ok": True, "status": "live"}), 200
+
+    @application.get("/health/ready")
+    def health_ready():
+        try:
+            db.session.execute(db.text("SELECT 1"))
+            db.session.rollback()
+            return jsonify({"ok": True, "status": "ready"}), 200
+        except Exception:
+            return jsonify({"ok": False, "status": "not_ready"}), 503
 
     frontend_dist = os.path.join(os.path.dirname(__file__), "frontend", "dist")
 
