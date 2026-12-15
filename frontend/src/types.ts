@@ -41,6 +41,7 @@ export interface Candidate {
   experience: string | null
   education: string[]
   skills: string[]
+  recruiter_notes?: string
   resume_text?: string | null
   created_at: string
   applications: CandidateApplication[]
@@ -112,6 +113,7 @@ export interface Evaluation {
   summary: string
   created_at: string
   ai_draft?: boolean
+  missing_evidence?: boolean
 }
 
 export interface AIProviderStatus {
@@ -156,4 +158,28 @@ export interface CandidateTranscription {
   language: string
   duration_seconds: number
   voice_receipt: string
+}
+
+export interface RecruiterDashboard {
+  metrics: {
+    active_jobs: number
+    total_jobs: number
+    candidates: number
+    total_interviews: number
+    completed_interviews: number
+    awaiting_review: number
+    upcoming_scheduled_interviews: number
+  }
+  pipeline: Record<string, number>
+  recent_activity: Array<{ type: 'candidate' | 'interview'; id: number; title: string; status: string; created_at: string | null }>
+}
+
+export interface CandidateComparison {
+  job: { id: number; title: string }
+  candidates: Array<{
+    candidate: Candidate
+    application_status: string
+    interview: { id: number; status: string; started_at: string | null; completed_at: string | null; progress: number } | null
+    evaluation: Evaluation | null
+  }>
 }

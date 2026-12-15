@@ -1,6 +1,8 @@
 import type {
   ApiEnvelope,
   AIProviderStatus,
+  RecruiterDashboard,
+  CandidateComparison,
   Candidate,
   CandidateInterviewState,
   CandidateTranscription,
@@ -58,6 +60,18 @@ const params = (values: Record<string, string | number | undefined>) => {
 }
 
 export const api = {
+  dashboard: () => request<RecruiterDashboard>('/api/dashboard'),
+  compareCandidates: (job_id: number, candidate_ids: number[]) => request<CandidateComparison>('/api/comparisons', { method: 'POST', body: JSON.stringify({ job_id, candidate_ids }) }),
+  interviewReportCsv: async (interviewId: number): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/api/reports/interviews/${interviewId}/csv`, { credentials: 'include' })
+    if (!response.ok) throw new ApiError('The interview report could not be downloaded.', response.status)
+    return response.blob()
+  },
+  workspaceReportCsv: async (): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/api/reports/workspace.csv`, { credentials: 'include' })
+    if (!response.ok) throw new ApiError('The workspace report could not be downloaded.', response.status)
+    return response.blob()
+  },
   aiStatus: () => request<AIProviderStatus>('/api/ai/status'),
   me: () => request<Recruiter>('/api/auth/me'),
   login: (body: { email: string; password: string }) => request<Recruiter>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),

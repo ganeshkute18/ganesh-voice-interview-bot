@@ -25,6 +25,8 @@ Recruiters can set an optional interview start time when creating an invitation 
 
 The application does not seed example candidates, jobs, interviews, evaluation results, or analytics. Empty states appear until recruiters add records.
 
+The recruiter dashboard is calculated by owned database records: active jobs, candidates, interviews, completed interviews, evaluations awaiting review, upcoming scheduled interviews, candidate pipeline stages, and recent activity.
+
 ## Local development
 
 Use Node.js 22.12 or newer and Python 3.11 or newer.

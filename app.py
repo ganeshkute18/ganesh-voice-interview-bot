@@ -328,6 +328,7 @@ def create_app(test_config=None):
     from routes.evaluations import bp as evaluations_bp
     from routes.interviews import bp as interviews_bp, candidate_bp
     from routes.jobs import bp as jobs_bp
+    from routes.workspace import bp as workspace_bp
     from services.storage import storage_from_config
 
     application = Flask(__name__, instance_relative_config=True)
@@ -440,6 +441,7 @@ def create_app(test_config=None):
     application.register_blueprint(interviews_bp)
     application.register_blueprint(candidate_bp)
     application.register_blueprint(evaluations_bp)
+    application.register_blueprint(workspace_bp)
     application.register_blueprint(legacy_bp)
     csrf.exempt(candidate_bp)
 
