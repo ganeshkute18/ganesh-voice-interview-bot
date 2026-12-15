@@ -130,3 +130,21 @@ export interface CandidateInterviewState {
   current_stage: string
   awaiting_next_question: boolean
 }
+
+export interface CandidateVoiceConfig {
+  recording_enabled: boolean
+  speech_playback_enabled: boolean
+  supported_languages: string[]
+  default_language: string
+  max_audio_bytes: number
+  max_audio_seconds: number
+  supported_audio_types: string[]
+  raw_audio_retained: false
+}
+
+export interface CandidateTranscription {
+  transcript: string
+  language: string
+  duration_seconds: number
+  voice_receipt: string
+}

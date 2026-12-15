@@ -2,6 +2,8 @@ import type {
   ApiEnvelope,
   Candidate,
   CandidateInterviewState,
+  CandidateTranscription,
+  CandidateVoiceConfig,
   Evaluation,
   Interview,
   InvitationCreated,
@@ -100,7 +102,26 @@ export const api = {
   candidateInterview: (id: number, token: string) => request<CandidateInterviewState>(`/candidate-api/interviews/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
   prepareInterviewPlan: (id: number) => request<{ interview_id: number; interview_plan: NonNullable<Interview['interview_plan']>; current_stage: string }>(`/api/interviews/${id}/prepare`, { method: 'POST', body: '{}' }),
   startCandidateInterview: (id: number, token: string) => request<{ id: number; status: string; started_at: string; total_question_count: number }>(`/candidate-api/interviews/${id}/start`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
-  submitCandidateResponse: (id: number, token: string, message: string, client_turn_id: string) => request<{ sequence_number: number; idempotent?: boolean; next_question_pending: boolean }>(`/candidate-api/interviews/${id}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ message, client_turn_id }) }),
+  submitCandidateResponse: (id: number, token: string, message: string, client_turn_id: string, voice_receipt?: string | null) => request<{ sequence_number: number; idempotent?: boolean; next_question_pending: boolean }>(`/candidate-api/interviews/${id}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ message, client_turn_id, ...(voice_receipt ? { voice_receipt } : {}) }) }),
+  candidateVoiceConfig: (id: number, token: string) => request<CandidateVoiceConfig>(`/candidate-api/interviews/${id}/voice-config`, { headers: { Authorization: `Bearer ${token}` } }),
+  transcribeCandidateAudio: (id: number, token: string, audio: Blob, language: string) => {
+    const form = new FormData()
+    const extension = audio.type.includes('ogg') ? 'ogg' : audio.type.includes('mp4') ? 'm4a' : audio.type.includes('wav') ? 'wav' : 'webm'
+    form.append('audio', audio, `candidate-response.${extension}`)
+    form.append('language', language)
+    return request<CandidateTranscription>(`/candidate-api/interviews/${id}/transcription`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+  },
+  candidateQuestionAudio: async (id: number, token: string, sequence: number): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/candidate-api/interviews/${id}/questions/${sequence}/audio`, {
+      method: 'POST', credentials: 'include', headers: { Authorization: `Bearer ${token}` }, body: '{}',
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({})) as ApiEnvelope<unknown>
+      throw new ApiError(body.error?.message ?? 'Question audio is unavailable. You can read the question and continue.', response.status)
+    }
+    if (!response.headers.get('Content-Type')?.startsWith('audio/')) throw new ApiError('The speech provider returned an invalid audio response.', response.status)
+    return response.blob()
+  },
   generateNextQuestion: (id: number, token: string) => request<{ completed: boolean; sequence_number: number; progress: number }>(`/candidate-api/interviews/${id}/next-question`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
   completeCandidateInterview: (id: number, token: string) => request<{ id: number; status: string }>(`/candidate-api/interviews/${id}/complete`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }),
 }

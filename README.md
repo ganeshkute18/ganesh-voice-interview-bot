@@ -9,6 +9,7 @@ Ganesh Voice Interview Bot is a recruiter workspace for managing open roles, can
 - **Candidates:** search and filter candidate profiles, add candidates, upload PDF/DOCX resumes, and download resumes through the private ownership-checked endpoint.
 - **Interviews:** create candidate invitation links, view ordered conversation history, add interviewer questions, draft questions with the retained Groq endpoint, and revoke an invitation.
 - **Contextual AI interviews:** prepare a candidate-specific competency plan, then conduct a persisted text interview with one question at a time and bounded contextual follow-ups. Questions use only the owned job, candidate resume, plan, and prior turns.
+- **Voice interviews:** candidates may hear persisted AI questions, record individual answers, review server-generated transcripts, and submit them through the same persisted interview engine as typed answers.
 - **Evaluations:** save recruiter-entered criterion notes, strengths, areas to explore, and a summary.
 - **Candidate comparison:** compare up to three real candidate profiles side by side without ranking or fabricated scores.
 - **Reports:** view counts from persisted records and export application/interview data to CSV.
@@ -63,9 +64,9 @@ Build: pip install -r requirements.txt && flask --app app db upgrade
 Start: gunicorn app:app
 ```
 
-Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Set `GROQ_API_KEY` for contextual AI interviews and the retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
+Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Set `GROQ_API_KEY` for contextual AI interviews, speech transcription, speech synthesis, and retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
 
-AI interview tuning is server-side: `GROQ_MODEL`, `INTERVIEW_AI_TIMEOUT_SECONDS`, `INTERVIEW_AI_RETRIES`, `INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION`, `INTERVIEW_MAX_QUESTIONS`, `INTERVIEW_MAX_DURATION_MINUTES`, `INTERVIEW_MAX_RESPONSE_LENGTH`, and `INTERVIEW_CONTEXT_MAX_CHARS`. Provider calls have bounded timeouts and retries. No Groq credential or prompt is returned to the browser.
+AI interview tuning is server-side: `GROQ_MODEL`, `INTERVIEW_AI_TIMEOUT_SECONDS`, `INTERVIEW_AI_RETRIES`, `INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION`, `INTERVIEW_MAX_QUESTIONS`, `INTERVIEW_MAX_DURATION_MINUTES`, `INTERVIEW_MAX_RESPONSE_LENGTH`, and `INTERVIEW_CONTEXT_MAX_CHARS`. STT and TTS providers are selected independently with `SPEECH_TO_TEXT_PROVIDER` and `TEXT_TO_SPEECH_PROVIDER`; the current Groq adapters use `GROQ_STT_MODEL`, `GROQ_TTS_MODEL`, and `GROQ_TTS_VOICE`. Provider timeout, retries, supported languages, upload size/duration, and the private generated-question audio cache use the documented `SPEECH_PROVIDER_*` and `VOICE_*` settings. Candidate recordings are processed in request memory and never retained. Question audio cache files contain only generated interviewer speech and are private, expire by TTL, and are not exposed by public URLs. No Groq credential or prompt is returned to the browser.
 
 When frontend code changes, run `npm ci && npm run build` from `frontend/` and commit the refreshed `frontend/dist` files with the source. This keeps the current Python runtime deployment self-contained.
 
@@ -86,6 +87,6 @@ Required production environment variables:
 
 ## Scope notes
 
-Evaluations remain recruiter-entered; the AI interviewer asks job-related questions and does not score candidates or recommend hiring decisions. Voice, transcription, speech synthesis, email delivery, and calendar synchronization are not included in this phase.
+Evaluations remain recruiter-entered; the AI interviewer asks job-related questions and does not score candidates or recommend hiring decisions. Speech is used only to transcribe spoken words and synthesize interviewer questions. The current TTS adapter speaks English; STT language codes are configurable. Transcription begins after the candidate stops a recording; live interim transcription is not included. Email delivery and calendar synchronization are not included in this phase.
 
 Run Python tests with `.venv\Scripts\python.exe -m unittest discover -s tests -v`, frontend behavior tests with `npm test`, and type/build checks with `npm run build`. The frontend has no lint script configured. See [docs/INTERVIEW_AI_ARCHITECTURE.md](docs/INTERVIEW_AI_ARCHITECTURE.md) for the engine state flow and data boundaries.
