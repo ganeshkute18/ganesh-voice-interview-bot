@@ -108,3 +108,5 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and implemented contr
 ## Azure deployment foundation
 
 Deployment templates and documentation are under [infra/](infra/) and [docs/azure-architecture.md](docs/azure-architecture.md). The repository does not provision Azure resources. Deployment requires manual Azure approval and GitHub OIDC environment configuration. See [docs/azure-deployment-guide.md](docs/azure-deployment-guide.md), [docs/azure-cost-estimate.md](docs/azure-cost-estimate.md), [docs/azure-rollback-and-cleanup.md](docs/azure-rollback-and-cleanup.md), and [docs/github-oidc-setup.md](docs/github-oidc-setup.md).
+
+The critical Phase 10.1 readiness review is [docs/azure-readiness-review.md](docs/azure-readiness-review.md).

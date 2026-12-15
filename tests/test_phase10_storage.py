@@ -3,6 +3,9 @@ import types
 import unittest
 from unittest.mock import patch
 
+from app import create_app
+from extensions import db, limiter
+
 from services.storage import LocalPrivateStorage, AzureBlobStorage, storage_from_config
 
 
@@ -75,6 +78,29 @@ class PhaseTenStorageTests(unittest.TestCase):
             storage.delete(key)
             with self.assertRaises(FileNotFoundError):
                 storage.get(key)
+
+class PhaseTenHealthTests(unittest.TestCase):
+    def test_liveness_and_readiness_endpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app({
+                "TESTING": True,
+                "SECRET_KEY": "phase-ten-health-tests",
+                "SQLALCHEMY_DATABASE_URI": f"sqlite:///{directory.replace(chr(92), '/')}/health.db",
+                "WTF_CSRF_ENABLED": True,
+                "RATELIMIT_STORAGE_URI": "memory://",
+            })
+            with app.app_context():
+                db.create_all()
+            client = app.test_client()
+            live = client.get("/health/live")
+            ready = client.get("/health/ready")
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.get_json()["status"], "live")
+            self.assertEqual(ready.status_code, 200)
+            self.assertEqual(ready.get_json()["status"], "ready")
+            with app.app_context():
+                db.session.remove()
+                db.engine.dispose()
 
 
 if __name__ == "__main__":

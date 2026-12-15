@@ -23,6 +23,7 @@ Azure Container Apps --> Azure PostgreSQL Flexible Server (private)
 - **Key Vault:** stores PostgreSQL URL, Flask secret, and optional provider keys.
 - **User-assigned managed identity:** grants private Blob data access and Key Vault secret access.
 - **Virtual Network:** isolates Container Apps and PostgreSQL subnets. This avoids public PostgreSQL ingress.
+- **Redis-compatible rate-limit store:** not provisioned by this template. Production requires an external/shared Redis URI because local memory storage is rejected in production.
 - **GitHub Actions:** builds and tests PR code, OIDC-deploys infrastructure/applications, and pushes immutable GHCR images.
 
 ## Cost drivers

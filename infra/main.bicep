@@ -43,6 +43,10 @@ param groqApiKey string = ''
 @description('Flask SECRET_KEY. Supply a strong random value during manual provisioning.')
 param flaskSecretKey string
 
+@secure()
+@description('Shared Redis URI for production Flask-Limiter. Leave empty only if provisioning will also configure a compatible Redis endpoint.')
+param ratelimitStorageUri string = ''
+
 var tags = {
   project: 'ganesh-voice-interview-bot'
   environment: environmentName
@@ -137,6 +141,7 @@ resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview'
     network: {
       delegatedSubnetResourceId: virtualNetwork.properties.subnets[1].id
       privateDnsZoneArmResourceId: privateDnsZone.id
+      publicNetworkAccess: 'Disabled'
     }
     backup: {
       backupRetentionDays: 7
@@ -249,11 +254,19 @@ resource secretFlask 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   properties: {
     value: flaskSecretKey
   }
+
+  resource secretRatelimit 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+    parent: keyVault
+    name: 'ratelimit-storage-uri'
+    properties: {
+      value: ratelimitStorageUri
+    }
+  }
 }
 
 resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, managedIdentity.id, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
-  scope: storageAccount
+  name: guid(privateContainer.id, managedIdentity.id, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+  scope: privateContainer
   properties: {
     principalId: managedIdentity.properties.principalId
     principalType: 'ServicePrincipal'
@@ -311,6 +324,11 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: managedIdentity.id
         }
         {
+          name: 'ratelimit-storage-uri'
+          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/ratelimit-storage-uri'
+          identity: managedIdentity.id
+        }
+        {
           name: 'flask-secret-key'
           keyVaultUrl: '${keyVault.properties.vaultUri}secrets/flask-secret-key'
           identity: managedIdentity.id
@@ -323,6 +341,11 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'groq-api-key'
           keyVaultUrl: '${keyVault.properties.vaultUri}secrets/groq-api-key'
+          identity: managedIdentity.id
+        }
+        {
+          name: 'ratelimit-storage-uri'
+          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/ratelimit-storage-uri'
           identity: managedIdentity.id
         }
       ]
@@ -339,10 +362,11 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'APP_ENV', value: 'production' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            { name: 'RATELIMIT_STORAGE_URI', secretRef: 'ratelimit-storage-uri' }
             { name: 'SECRET_KEY', secretRef: 'flask-secret-key' }
             { name: 'GEMINI_API_KEY', secretRef: 'gemini-api-key' }
             { name: 'GROQ_API_KEY', secretRef: 'groq-api-key' }
-            { name: 'RATELIMIT_STORAGE_URI', value: 'memory://' }
+            { name: 'RATELIMIT_STORAGE_URI', secretRef: 'ratelimit-storage-uri' }
             { name: 'STORAGE_BACKEND', value: 'azure' }
             { name: 'AZURE_STORAGE_ACCOUNT_URL', value: 'https://${storageAccount.name}.blob.${environment().suffixes.storage}' }
             { name: 'AZURE_STORAGE_CONTAINER', value: privateContainer.name }

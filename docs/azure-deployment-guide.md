@@ -76,6 +76,8 @@ Configure GitHub environment variables and secrets:
 
 Update provider keys directly in Key Vault only after confirming billing/free-tier terms. Do not add provider keys to frontend variables.
 
+Production deployment also requires a shared Redis-compatible `RATELIMIT_STORAGE_URI`. The template does not create Redis and the app rejects `memory://` in production. Supply a Redis URI as the `ratelimitStorageUri` secure template parameter or update the Key Vault secret manually after provisioning. This is an external/manual cost decision; Azure Cache for Redis or an existing Redis service may be used.
+
 ## 7. Database migration
 
 The deployment workflow runs the Container Apps migration job once. Do not run migrations in every application replica.
@@ -88,7 +90,7 @@ az containerapp job start --name <migration-job-name> --resource-group <resource
 
 ## 8. First deployment
 
-Use the manual `Deploy Azure application` workflow in GitHub Actions and approve the `azure-production` environment. Verify the immutable GHCR image tag and Container App revision.
+Use the manual `Deploy Azure application` workflow from `main` only after the complete Phase 6–10 PR stack has been merged in dependency order. Approve the `azure-production` environment. Verify the immutable GHCR commit-SHA tag and Container App revision.
 
 ## 9. Post-deployment verification
 

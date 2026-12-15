@@ -3,7 +3,7 @@
 ## Rollback
 
 1. Record the current immutable Container App revision and image tag.
-2. Re-run the deployment workflow with an earlier immutable image tag.
+2. Re-run the deployment workflow from `main` with an earlier immutable hexadecimal commit-SHA image tag.
 3. Confirm `/health/live` and `/health/ready`.
 4. Review database compatibility before rolling back application code.
 5. Do not downgrade migrations unless a tested reversible migration exists.
