@@ -100,3 +100,7 @@ Required production environment variables:
 Evaluations remain recruiter-entered; the AI interviewer asks job-related questions and does not score candidates or recommend hiring decisions. Speech is used only to transcribe spoken words and synthesize interviewer questions. The current TTS adapter speaks English; STT language codes are configurable. Transcription begins after the candidate stops a recording; live interim transcription is not included. Email delivery and calendar synchronization are not included in this phase.
 
 Run Python tests with `.venv\Scripts\python.exe -m unittest discover -s tests -v`, frontend behavior tests with `npm test`, and type/build checks with `npm run build`. The frontend has no lint script configured. See [docs/INTERVIEW_AI_ARCHITECTURE.md](docs/INTERVIEW_AI_ARCHITECTURE.md) for the engine state flow and data boundaries.
+
+## Security and privacy
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and implemented controls, [PRIVACY.md](PRIVACY.md) for data lifecycle behavior, [DATA_RETENTION.md](DATA_RETENTION.md) for retention/deletion limitations, and [THREAT_MODEL.md](THREAT_MODEL.md) for assets, trust boundaries, and residual risks.

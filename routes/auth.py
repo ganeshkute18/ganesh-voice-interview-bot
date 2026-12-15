@@ -1,4 +1,5 @@
 import re
+from flask import current_app
 
 from flask import Blueprint, request, session
 from flask_login import current_user, login_user, logout_user, login_required
@@ -30,7 +31,8 @@ def register():
     if len(password) < 12 or len(password) > 256:
         return error("Password must be between 12 and 256 characters.", 400)
     if User.query.filter(func.lower(User.email) == email).first():
-        return error("An account with this email already exists.", 409)
+        current_app.logger.warning("security_event=registration_duplicate request_id=%s", request.environ.get("REQUEST_ID", "-"))
+        return error("The account could not be created with those details.", 409)
     user = User(name=name.strip(), email=email, role="recruiter")
     user.set_password(password)
     db.session.add(user)
@@ -49,17 +51,21 @@ def login():
         return error("email and password are required.", 400)
     user = User.query.filter(func.lower(User.email) == email.strip().lower()).first()
     if user is None or user.role != "recruiter" or not user.check_password(password):
+        current_app.logger.warning("security_event=login_failure request_id=%s", request.environ.get("REQUEST_ID", "-"))
         return error("Invalid email or password.", 401)
     login_user(user, remember=False, fresh=True)
     session.permanent = True
+    current_app.logger.info("security_event=login_success user_id=%s request_id=%s", user.id, request.environ.get("REQUEST_ID", "-"))
     return success({"id": user.id, "name": user.name, "email": user.email, "role": user.role})
 
 
 @bp.post("/logout")
 @login_required
 def logout():
+    user_id = current_user.id
     logout_user()
     session.clear()
+    current_app.logger.info("security_event=logout user_id=%s request_id=%s", user_id, request.environ.get("REQUEST_ID", "-"))
     return success({"message": "Logged out."})
 
 
