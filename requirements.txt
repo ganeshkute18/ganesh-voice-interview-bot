@@ -1,6 +1,12 @@
 flask
-flask-cors
+flask-login
+flask-migrate
+flask-sqlalchemy
+flask-wtf
+Flask-Limiter[redis]
 groq
+google-genai
 gunicorn
 pdfplumber
 python-docx
+psycopg[binary]
