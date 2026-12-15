@@ -38,6 +38,7 @@ def candidate_json(candidate, include_resume=False):
         "id": candidate.id, "name": candidate.name, "email": candidate.email,
         "phone": candidate.phone, "experience": candidate.experience,
         "education": candidate.education, "skills": candidate.skills,
+        "recruiter_notes": candidate.recruiter_notes or "",
         "created_at": iso(candidate.created_at),
         "applications": [{"id": a.id, "job_id": a.job_id, "application_status": a.application_status}
                          for a in candidate.applications],

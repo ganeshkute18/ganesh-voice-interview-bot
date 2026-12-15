@@ -6,21 +6,32 @@ import { Button, EmptyState, PageHeader, Panel } from '../components/ui'
 import { useCandidates, useInterviews, useJobs } from '../lib/queries'
 import { api } from '../lib/api'
 import { keys } from '../lib/queries'
-import type { Candidate, InterviewStatus, Recruiter } from '../types'
+import type { InterviewStatus, Recruiter } from '../types'
 
 export function ComparePage() {
   const candidates = useCandidates()
   const jobs = useJobs()
   const [selected, setSelected] = useState<number[]>([])
+  const [jobId, setJobId] = useState('')
+  const comparison = useQuery({
+    queryKey: ['comparison', jobId, selected],
+    queryFn: () => api.compareCandidates(Number(jobId), selected),
+    enabled: Boolean(jobId) && selected.length >= 2,
+  })
   const candidateRows = candidates.data ?? []
-  const chosen = selected.map((id) => candidateRows.find((candidate) => candidate.id === id)).filter((candidate): candidate is Candidate => Boolean(candidate))
-  const jobMap = new Map((jobs.data ?? []).map((job) => [job.id, job.title]))
+  const eligibleCandidates = jobId ? candidateRows.filter((candidate) => candidate.applications.some((application) => application.job_id === Number(jobId))) : candidateRows
+  const chosen = comparison.data?.candidates.map((item) => item.candidate) ?? []
+  const comparisonByCandidate = new Map(comparison.data?.candidates.map((item) => [item.candidate.id, item]) ?? [])
   function toggle(id: number) {
     setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length < 3 ? [...current, id] : current)
   }
   return <><PageHeader eyebrow="Structured review" title="Candidate comparison" description="Review up to three candidate profiles side by side. The workspace does not rank candidates or generate hiring recommendations."/>
-    <Panel title="Choose candidates" description="Select profiles from your recruiter account." ><div className="compare-picker">{candidateRows.length ? candidateRows.map((candidate) => <label className={`compare-option ${selected.includes(candidate.id) ? 'compare-option-selected' : ''}`} key={candidate.id}><input type="checkbox" checked={selected.includes(candidate.id)} disabled={!selected.includes(candidate.id) && selected.length >= 3} onChange={() => toggle(candidate.id)}/><span className="candidate-avatar">{candidate.name.slice(0,1).toUpperCase()}</span><span className="compare-option-copy"><strong>{candidate.name}</strong><small>{candidate.email || 'Candidate profile'}</small></span></label>) : <EmptyState title="No candidate profiles yet" description="Add or upload candidate profiles before comparing their experience and role applications."/>}</div>{candidateRows.length ? <div className="compare-limit">{selected.length} of 3 selected</div> : null}</Panel>
-    {chosen.length ? <Panel className="compare-table-panel" title="Profile overview" description="Compare information saved to each candidate profile."><div className="compare-grid" style={{ gridTemplateColumns: `150px repeat(${chosen.length}, minmax(190px, 1fr))` }}><div className="compare-label-column"><span className="compare-heading-spacer"/><CompareLabel label="Experience"/><CompareLabel label="Education"/><CompareLabel label="Skills"/><CompareLabel label="Applications"/><CompareLabel label="Contact"/></div>{chosen.map((candidate) => <div className="compare-column" key={candidate.id}><div className="compare-person"><div className="candidate-avatar candidate-avatar-large">{candidate.name.slice(0,1).toUpperCase()}</div><strong>{candidate.name}</strong><small>{candidate.email || 'No email address'}</small></div><CompareValue>{candidate.experience || 'Not specified'}</CompareValue><CompareValue>{candidate.education.length ? candidate.education.join(' · ') : 'Not specified'}</CompareValue><CompareValue><div className="skill-chips">{candidate.skills.length ? candidate.skills.map((skill) => <span key={skill} className="skill-chip">{skill}</span>) : <span className="muted-cell">No skills listed</span>}</div></CompareValue><CompareValue><div className="comparison-apps">{candidate.applications.length ? candidate.applications.map((application) => <span key={application.id}>{jobMap.get(application.job_id) ?? `Job ${application.job_id}`} <small>{application.application_status}</small></span>) : 'No applications'}</div></CompareValue><CompareValue>{candidate.phone || 'No phone number'}</CompareValue></div>)}</div></Panel> : <Panel><EmptyState icon={<GitCompareArrows size={18}/>} title="Select profiles to compare" description="Select two or more candidate records above to review their saved experience, skills, and applications together."/></Panel>}
+    <Panel title="Choose job and candidates" description="Comparisons are limited to candidates applying to the same owned job.">
+      <label className="field" style={{ margin: '0 17px 12px' }}><span>Job</span><select value={jobId} onChange={(event) => { setJobId(event.target.value); setSelected([]) }}><option value="">Choose a job…</option>{jobs.data?.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></label>
+      {jobId ? <div className="compare-picker">{eligibleCandidates.length ? eligibleCandidates.map((candidate) => <label className={`compare-option ${selected.includes(candidate.id) ? 'compare-option-selected' : ''}`} key={candidate.id}><input type="checkbox" checked={selected.includes(candidate.id)} disabled={!selected.includes(candidate.id) && selected.length >= 3} onChange={() => toggle(candidate.id)}/><span className="candidate-avatar">{candidate.name.slice(0,1).toUpperCase()}</span><span className="compare-option-copy"><strong>{candidate.name}</strong><small>{candidate.email || 'Candidate profile'}</small></span></label>) : <EmptyState title="No candidates for this job" description="Associate candidates with this job before comparing them."/>}</div> : <div className="compare-limit">Choose a job to see eligible candidates.</div>}
+      {eligibleCandidates.length ? <div className="compare-limit">{selected.length} of 3 selected</div> : null}
+    </Panel>
+    {comparison.isError ? <Panel><div className="notice notice-error">{comparison.error.message}</div></Panel> : chosen.length ? <Panel className="compare-table-panel" title={comparison.data?.job.title ?? 'Candidate comparison'} description="Consistent evidence and evaluation status only; no aggregate ranking is generated."><div className="compare-grid" style={{ gridTemplateColumns: `150px repeat(${chosen.length}, minmax(190px, 1fr))` }}><div className="compare-label-column"><span className="compare-heading-spacer"/><CompareLabel label="Experience"/><CompareLabel label="Skills"/><CompareLabel label="Application"/><CompareLabel label="Interview"/><CompareLabel label="Evaluation evidence"/><CompareLabel label="Recruiter notes"/></div>{chosen.map((candidate) => { const item = comparisonByCandidate.get(candidate.id)!; return <div className="compare-column" key={candidate.id}><div className="compare-person"><div className="candidate-avatar candidate-avatar-large">{candidate.name.slice(0,1).toUpperCase()}</div><strong>{candidate.name}</strong><small>{candidate.email || 'No email address'}</small></div><CompareValue>{candidate.experience || 'Not specified'}</CompareValue><CompareValue><div className="skill-chips">{candidate.skills.length ? candidate.skills.map((skill) => <span key={skill} className="skill-chip">{skill}</span>) : <span className="muted-cell">No skills listed</span>}</div></CompareValue><CompareValue>{item.application_status}</CompareValue><CompareValue>{item.interview ? `${item.interview.status} · ${item.interview.progress}%` : 'No interview'}</CompareValue>    <CompareValue>{item.evaluation ? <div>{item.evaluation.ai_draft ? 'AI draft - recruiter review required' : 'Recruiter-reviewed'}<br/>Criteria: {Object.keys(item.evaluation.criterion_scores).length}<br/>Missing evidence: {item.evaluation.missing_evidence ? 'Explicitly noted' : 'No flag'}</div> : 'Evaluation not available'}</CompareValue><CompareValue>{candidate.recruiter_notes || 'No recruiter notes'}</CompareValue></div> })}</div></Panel> : <Panel><EmptyState icon={<GitCompareArrows size={18}/>} title="Select profiles to compare" description="Choose a job and at least two candidate records above."/></Panel>}
   </>
 }
 
@@ -45,14 +56,9 @@ export function ReportsPage() {
   const appData = ['new', 'reviewing', 'interview', 'shortlisted', 'rejected', 'hired'].map((status) => ({ status, candidates: candidateRows.filter((candidate) => candidate.applications.some((application) => application.application_status === status)).length }))
   const hasData = Boolean(jobRows.length || candidateRows.length || interviewRows.length)
 
-  function exportCsv() {
-    const headers = ['Candidate', 'Email', 'Experience', 'Job', 'Application status', 'Interview status', 'Interview created']
-    const rows = candidateRows.flatMap((candidate) => candidate.applications.length ? candidate.applications.map((application) => {
-      const interview = interviewRows.find((record) => record.application_id === application.id)
-      return [candidate.name, candidate.email ?? '', candidate.experience ?? '', jobRows.find((job) => job.id === application.job_id)?.title ?? '', application.application_status, interview?.status ?? '', interview?.created_at ?? '']
-    }) : [[candidate.name, candidate.email ?? '', candidate.experience ?? '', '', '', '', '']])
-    const csv = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  async function exportCsv() {
+    const blob = await api.workspaceReportCsv()
+    const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = 'northstar-recruiting-report.csv'
@@ -70,10 +76,6 @@ export function ReportsPage() {
 
 interface SummaryProps { readonly label: string; readonly value: number }
 function Summary({ label, value }: SummaryProps) { return <section className="report-summary-card"><span>{label}</span><strong>{value.toLocaleString()}</strong></section> }
-function csvCell(value: string) {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value
-  return `"${safe.replaceAll('"', '""')}"`
-}
 
 export function SettingsPage() {
   const [dark, setDark] = useState(() => localStorage.getItem('northstar-theme') === 'dark')

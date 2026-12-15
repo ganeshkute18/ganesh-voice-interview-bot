@@ -65,6 +65,7 @@ class Candidate(db.Model):
     skills = db.Column(db.JSON, nullable=False, default=list)
     resume_text = db.Column(db.Text, nullable=True)
     resume_storage_key = db.Column(db.String(500), nullable=True)
+    recruiter_notes = db.Column(db.Text, nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     recruiter = db.relationship("User", back_populates="candidates")
     applications = db.relationship("Application", back_populates="candidate", cascade="all, delete-orphan")

@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 bp = Blueprint("candidates", __name__, url_prefix="/api/candidates")
 ALLOWED_EXTENSIONS = {"pdf", "docx"}
 TEXT_FIELDS = {"name": 160, "phone": 40, "experience": 120}
+TEXT_FIELDS["recruiter_notes"] = 5000
 
 
 def owned_candidate(candidate_id):

@@ -59,6 +59,17 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | POST | `/candidate-api/interviews/{interview_id}/transcription` | Multipart form with `audio` and optional configured `language`. Validates audio container, MIME, size, duration, and content, then returns a transcript and short-lived signed `voice_receipt`. Audio is not persisted. Limited to 5/minute and 20/hour. |
 | POST | `/candidate-api/interviews/{interview_id}/questions/{sequence_number}/audio` | Return generated MP3 for that persisted interviewer turn. Never accepts arbitrary candidate text. Uses private server cache and returns `Cache-Control: private, no-store`. Limited to 5/minute and 30/hour. |
 
+## Recruiter dashboard and workspace reports
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/dashboard` | Recruiter-owned dashboard metrics, candidate pipeline counts, and recent candidate/interview activity. |
+| POST | `/api/comparisons` | Compare 2–3 candidates applying to the same owned job. JSON: `job_id`, `candidate_ids`. Cross-recruiter and cross-job comparisons are rejected. |
+| GET | `/api/reports/workspace.csv` | Download an authorized CSV summary of the recruiter-owned candidate applications and interview statuses. |
+| GET | `/api/reports/interviews/{interview_id}/csv` | Download an authorized CSV report containing job/candidate details, paired interview questions and answers, recruiter notes, and evaluation data. |
+
+Candidate profile updates accept `recruiter_notes` as private recruiter-only text, limited to 5,000 characters.
+
 The database stores only SHA-256 hashes of high-entropy invitation tokens. Each request must match both the interview ID and token hash, so changing the ID cannot select another session. Expired or revoked tokens return `410`; unknown or mismatched credentials return `404`.
 
 Scheduled interviews cannot be started before their timezone-aware `scheduled_at` timestamp. The candidate page displays the scheduled time and disables its start action until then; the API enforces the same rule for direct requests. Unscheduled invitations can start immediately.
