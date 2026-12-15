@@ -15,7 +15,6 @@ See the root `.env.example`. Required to make generation ready:
 - `LLM_PROVIDER=gemini` or `groq`
 - `GEMINI_API_KEY` and `GEMINI_MODEL` when Gemini is selected
 - `GROQ_API_KEY` and `GROQ_MODEL` when Groq is selected or fallback is enabled
-- `LLM_ZERO_COST_MODE=true` (default)
 - `LLM_GEMINI_BILLING_TIER=free` and/or `LLM_GROQ_BILLING_TIER=free` after checking the relevant console
 - `LLM_GROQ_FALLBACK_ENABLED=false` (default)
 
@@ -23,4 +22,4 @@ Do not put any API key in `frontend/.env`, Vite variables, source files, or brow
 
 ## Optional real-provider checks
 
-`AI_PROVIDER_INTEGRATION=1` enables the optional integration test module. It will make a small actual JSON-generation request and therefore consumes the selected provider's quota. Run only after verifying free-tier eligibility and limits in the provider dashboard. Ordinary unit tests never require credentials. The `/api/ai/status` endpoint verifies model availability through metadata APIs only; it does not prove future free quota or billing eligibility.
+`AI_PROVIDER_INTEGRATION=1` enables the optional integration test module. It will make a small actual JSON-generation request and therefore consumes the selected provider's quota. Run only after verifying free-tier eligibility and limits in the provider dashboard. Ordinary unit tests never require credentials. The `/api/ai/status` endpoint verifies model availability through metadata APIs only when a provider is configured and marked free. Its `live_probe_performed` field indicates whether such a metadata request was attempted; it does not prove future free quota or billing eligibility.

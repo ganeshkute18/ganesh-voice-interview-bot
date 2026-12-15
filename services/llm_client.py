@@ -243,6 +243,7 @@ def provider_status():
     configured_provider = str(_setting("LLM_PROVIDER", "gemini")).strip().lower()
     provider = configured_provider if configured_provider in _ADAPTERS else "invalid"
     details = {}
+    probe_performed = False
     for name in ("gemini", "groq"):
         details[name] = {
             "configured": bool(_setting(f"{name.upper()}_API_KEY", os.environ.get(f"{name.upper()}_API_KEY", ""))),
@@ -256,18 +257,21 @@ def provider_status():
                 key = _credential(name)
                 if name == "gemini":
                     from google import genai
-                    client = genai.Client(api_key=key)
+                    from google.genai import types
+                    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=5000))
                     client.models.get(model=details[name]["model"])
                 else:
                     from groq import Groq
                     client = Groq(api_key=key, max_retries=0, timeout=5)
                     client.models.retrieve(details[name]["model"])
+                probe_performed = True
                 details[name]["health"] = "available"
             except Exception as exc:
+                probe_performed = True
                 details[name]["health"] = getattr(_provider_error(exc), "category", "provider_unavailable")
                 details[name]["ready"] = False
         else:
             details[name]["health"] = "not_configured_or_free_tier_unconfirmed"
     return {"provider": provider, "zero_cost_mode": True,
             "fallback_enabled": bool(_setting("LLM_GROQ_FALLBACK_ENABLED", False)), "providers": details,
-            "live_probe_performed": True}
+            "live_probe_performed": probe_performed}

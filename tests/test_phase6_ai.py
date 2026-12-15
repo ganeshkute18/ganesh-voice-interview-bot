@@ -84,6 +84,17 @@ class ProviderArchitectureTests(unittest.TestCase):
                 llm_client.generate_json("system", {})
         self.assertEqual(error.exception.category, "missing_api_key")
 
+    def test_provider_status_does_not_claim_probe_when_no_provider_is_ready(self):
+        self.app.config.update(
+            GEMINI_API_KEY="", GROQ_API_KEY="",
+            LLM_GEMINI_BILLING_TIER="unknown", LLM_GROQ_BILLING_TIER="unknown",
+        )
+        with self.app.app_context():
+            status = llm_client.provider_status()
+        self.assertFalse(status["live_probe_performed"])
+        self.assertFalse(status["providers"]["gemini"]["ready"])
+        self.assertFalse(status["providers"]["groq"]["ready"])
+
     def test_quota_falls_back_only_to_explicitly_enabled_free_groq(self):
         calls = []
 
