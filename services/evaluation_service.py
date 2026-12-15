@@ -74,7 +74,6 @@ def validate_evaluation(raw, competencies, candidate_answers):
     names = {item["name"] for item in competencies}
     if len(raw["competencies"]) != len(names):
         raise EvaluationValidationError("The AI evaluator changed the competency list.")
-    answers_joined = "\n".join(candidate_answers)
     checked = {}
     for item in raw["competencies"]:
         if not isinstance(item, dict) or item.get("name") not in names or item["name"] in checked:
@@ -86,7 +85,7 @@ def validate_evaluation(raw, competencies, candidate_answers):
         if sufficiency not in {"none", "limited", "sufficient"}:
             raise EvaluationValidationError("The AI evaluator returned invalid evidence sufficiency.")
         evidence = _string_list(item.get("evidence"), "evidence", max_items=4, maximum=500)
-        if any(quote not in answers_joined for quote in evidence):
+        if any(not any(quote in answer for answer in candidate_answers) for quote in evidence):
             raise EvaluationValidationError("The AI evaluator cited evidence that is not present in candidate answers.")
         if score is not None and not evidence:
             raise EvaluationValidationError("A rubric score requires direct answer evidence.")

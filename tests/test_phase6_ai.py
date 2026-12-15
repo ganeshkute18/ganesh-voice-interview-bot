@@ -252,6 +252,10 @@ class EvidenceEvaluationTests(unittest.TestCase):
             mutate(value)
             with self.assertRaises(EvaluationValidationError):
                 validate_evaluation(value, competencies, answers)
+        cross_answer_quote = self.valid_output()
+        cross_answer_quote["competencies"][0]["evidence"] = ["last answer\nfirst answer"]
+        with self.assertRaises(EvaluationValidationError):
+            validate_evaluation(cross_answer_quote, competencies, ["last answer", "first answer"])
 
     def test_evaluation_generation_sends_minimized_answers_and_validates_result(self):
         captured = {}
