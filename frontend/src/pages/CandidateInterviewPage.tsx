@@ -53,6 +53,7 @@ export function CandidateInterviewPage() {
   const [questionAudioUrl, setQuestionAudioUrl] = useState<string | null>(null)
   const [voiceMessage, setVoiceMessage] = useState('')
   const [voiceStatus, setVoiceStatus] = useState('Text responses are always available.')
+  const [microphoneStatus, setMicrophoneStatus] = useState<'untested' | 'testing' | 'ready' | 'unavailable'>('untested')
   const [questionSpeaking, setQuestionSpeaking] = useState(false)
   const [questionPaused, setQuestionPaused] = useState(false)
   const state = useQuery({ queryKey: ['candidate-interview', id], queryFn: () => api.candidateInterview(id, token), enabled: Number.isFinite(id) && token.length > 0, refetchInterval: (query) => candidateInterviewShouldPoll({ hasError: query.state.status === 'error', status: query.state.data?.status }), retry: false })
@@ -236,6 +237,24 @@ export function CandidateInterviewPage() {
     if (recorderRef.current?.state === 'recording') { recorderRef.current.stop(); setRecording(false) }
   }
 
+  async function testMicrophone() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicrophoneStatus('unavailable')
+      setVoiceMessage('This browser cannot access a microphone. You can continue with text.')
+      return
+    }
+    setMicrophoneStatus('testing')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+      setMicrophoneStatus('ready')
+      setVoiceMessage('Microphone check passed. You can continue with voice or text.')
+    } catch (error) {
+      setMicrophoneStatus('unavailable')
+      setVoiceMessage(microphoneErrorMessage(error instanceof DOMException ? error.name : ''))
+    }
+  }
+
   function cancelQuestionPlayback() {
     audioRef.current?.pause()
     if (audioRef.current) audioRef.current.currentTime = 0
@@ -259,7 +278,7 @@ export function CandidateInterviewPage() {
         {latestQuestion && (started || completed) ? <div className="candidate-live-question"><div><Sparkles size={16}/><span>AI interviewer · Question {interview.total_question_count}</span></div><p>{latestQuestion.message}</p><div className="candidate-audio-tools"><Button size="sm" variant={voiceMode ? 'primary' : 'secondary'} disabled={!voiceConfig.data?.speech_playback_enabled || speech.isPending} icon={<Volume2 size={14}/>} onClick={() => { setVoiceMode(true); if (audioSequence === latestQuestion.sequence_number && audioRef.current) void audioRef.current.play().catch(() => setVoiceMessage('Playback was blocked by the browser. Press Play in the audio controls.')); else if (!speech.isPending) requestQuestionAudio(latestQuestion.sequence_number) }}>{speech.isPending ? 'Preparing audio…' : audioSequence === latestQuestion.sequence_number ? 'Replay question' : 'Hear question'}</Button>{questionSpeaking ? <Button size="sm" variant="ghost" icon={<Square size={13}/>} onClick={cancelQuestionPlayback}>Stop playback</Button> : null}</div>{voiceConfig.isError ? <small className="candidate-voice-note">Speech playback is unavailable. Read the question and continue with text.</small> : null}</div> : null}
         {awaitingQuestion ? <div className="candidate-ai-pending" role="status"><span className="candidate-ai-spinner"><RefreshCw size={16}/></span><div><strong>Preparing your next question</strong><span>Your response is saved. The interviewer is considering what you shared.</span></div><Button size="sm" variant="secondary" disabled={retryQuestion.isPending} onClick={() => retryQuestion.mutate()}>{retryQuestion.isPending ? 'Retrying…' : 'Try again'}</Button></div> : null}
         {interview.turns.length ? <div className="candidate-turn-list">{interview.turns.map((turn) => <article key={turn.sequence_number} className={`candidate-turn candidate-turn-${turn.speaker}`}><div className="turn-marker">{turn.speaker === 'candidate' ? interview.candidate_name.slice(0,1).toUpperCase() : 'I'}</div><div className="turn-body"><div className="turn-meta"><strong>{turn.speaker === 'candidate' ? 'You' : 'AI interviewer'}</strong><span>Turn {turn.sequence_number}</span></div><p>{turn.message}</p></div></article>)}</div> : !started ? <div className="candidate-empty-turns"><div className="empty-icon"><MessageSquareText size={18}/></div><strong>Your interview is ready</strong><span>Start when you are ready. The interviewer will ask one question at a time based on the role and your experience.</span></div> : null}
-        {completed ? <div className="candidate-complete-banner"><CheckCircle2 size={18}/><div><strong>Interview complete</strong><span>Your responses are saved.</span></div></div> : canStart ? <div className="candidate-start-box"><div><strong>{beforeScheduledTime ? 'Your interview is scheduled' : 'Ready when you are'}</strong><span>{beforeScheduledTime && scheduledAt ? `You can start at ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(scheduledAt)}.` : 'The AI interviewer will tailor questions to the role and your resume.'}</span></div><Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending || beforeScheduledTime}>{beforeScheduledTime ? 'Not available yet' : start.isPending ? 'Preparing…' : 'Start interview'}</Button></div> : null}
+        {completed ? <div className="candidate-complete-banner"><CheckCircle2 size={18}/><div><strong>Interview complete</strong><span>Your responses are saved.</span></div></div> : canStart ? <div className="candidate-start-box"><div><strong>{beforeScheduledTime ? 'Your interview is scheduled' : 'Ready when you are'}</strong><span>{beforeScheduledTime && scheduledAt ? `You can start at ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(scheduledAt)}.` : 'The AI interviewer will tailor questions to the role and your resume.'}</span>{microphoneStatus !== 'untested' ? <span role="status">{microphoneStatus === 'testing' ? 'Checking microphone…' : microphoneStatus === 'ready' ? 'Microphone check passed.' : 'Microphone unavailable; text responses remain available.'}</span> : null}</div><div className="candidate-start-actions">{supportsRecording ? <Button variant="secondary" icon={<Mic size={14}/>} onClick={() => void testMicrophone()} disabled={microphoneStatus === 'testing'}>{microphoneStatus === 'testing' ? 'Checking…' : microphoneStatus === 'ready' ? 'Test again' : 'Test microphone'}</Button> : null}<Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending || beforeScheduledTime}>{beforeScheduledTime ? 'Not available yet' : start.isPending ? 'Preparing…' : 'Start interview'}</Button></div></div> : null}
         {pageView === 'answering' && latestQuestion ? <>
           <section className="candidate-voice-room" aria-label="Voice interview controls">
             <div className="candidate-voice-status" role="status"><span className={`candidate-voice-indicator ${recording ? 'is-recording' : questionSpeaking ? 'is-speaking' : ''}`}/><div><strong>{voiceConfig.isPending ? 'Initializing voice room' : permissionPending ? 'Waiting for microphone permission' : recording ? 'Listening to your response' : questionSpeaking ? 'AI interviewer is speaking' : questionPaused ? 'Question playback paused' : transcribe.isPending ? 'Transcribing your recording' : submit.isPending ? 'Saving your response' : speech.isPending ? 'Preparing question audio' : 'Voice room ready'}</strong><span>{voiceStatus}</span></div></div>

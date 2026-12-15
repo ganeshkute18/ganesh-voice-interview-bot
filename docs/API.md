@@ -44,7 +44,7 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET, POST | `/api/interviews` | List owned interviews; create an invitation from an owned `application_id`. Optional `scheduled_at` must be timezone-aware ISO 8601. `expires_in_hours` is 1–720 (default 168). The raw `invitation_token` is returned only at creation. |
+| GET, POST | `/api/interviews` | List owned interviews; create an invitation from an owned `application_id`. Optional `scheduled_at` must be timezone-aware ISO 8601. `expires_in_hours` is 1–720 (default 168). The raw `invitation_token` is returned only at creation. Recruiter UI exposes scheduling and candidate UI exposes an optional microphone check. |
 | GET | `/api/interviews/{interview_id}` | Read owned interview state, persisted plan, competency progress, provider metadata, and ordered turns. |
 | POST | `/api/interviews/{interview_id}/prepare` | Generate and persist an interview plan for an owned interview that has not started. Requires recruiter session and CSRF. Limited to 5/minute. |
 | POST | `/api/interviews/{interview_id}/turns` | Persist an interviewer turn. JSON: `message`. |

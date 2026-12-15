@@ -83,7 +83,7 @@ export const api = {
   },
   interviews: () => request<Interview[]>('/api/interviews'),
   interview: (id: number) => request<Interview & { turns: NonNullable<Interview['turns']> }>(`/api/interviews/${id}`),
-  createInterview: (application_id: number, scheduled_at?: string) => request<InvitationCreated>('/api/interviews', { method: 'POST', body: JSON.stringify({ application_id, scheduled_at }) }),
+  createInterview: (application_id: number, scheduled_at?: string) => request<InvitationCreated>('/api/interviews', { method: 'POST', body: JSON.stringify({ application_id, ...(scheduled_at ? { scheduled_at } : {}) }) }),
   addInterviewerTurn: (id: number, message: string) => request<unknown>(`/api/interviews/${id}/turns`, { method: 'POST', body: JSON.stringify({ message }) }),
   askInterviewQuestion: async (resume_text: string, job: { role: string; description: string; skills: string[] }, previous_answers: string[]) => {
     const response = await fetch(`${API_BASE}/ask-question`, {
