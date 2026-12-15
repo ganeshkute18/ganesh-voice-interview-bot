@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, or_
 
 from extensions import db
 from models import Application, Candidate, Job
-from resume_parser import extract_resume_text
+from resume_parser import extract_resume_text, validate_resume_content
 from routes.common import candidate_json, error, success
 from werkzeug.utils import secure_filename
 
@@ -108,7 +108,7 @@ def create_candidate():
     if issue:
         return error(issue, 400)
     if duplicate_candidate(values):
-        return error("A candidate with this email already exists in your account.", 409)
+        return error("The candidate could not be created with those details.", 409)
     candidate = Candidate(recruiter_id=current_user.id, **values)
     db.session.add(candidate)
     db.session.commit()
@@ -133,11 +133,12 @@ def upload_candidate_resume():
     if issue:
         return error(issue, 400)
     if duplicate_candidate(info):
-        return error("A candidate with this email already exists in your account.", 409)
+        return error("The candidate could not be created with those details.", 409)
     content = file.read()
     if not content:
         return error("The uploaded resume is empty.", 400)
     try:
+        validate_resume_content(content, safe_name)
         resume_text = extract_resume_text(content, safe_name)
     except Exception:
         return error("The uploaded resume could not be parsed.", 400)
@@ -155,6 +156,7 @@ def upload_candidate_resume():
             db.session.add(Application(candidate_id=candidate.id, job_id=job.id,
                                        recruiter_id=current_user.id, application_status="new"))
         db.session.commit()
+        current_app.logger.info("security_event=resume_upload recruiter_id=%s candidate_id=%s request_id=%s", current_user.id, candidate.id, request.environ.get("REQUEST_ID", "-"))
     except LookupError as exc:
         db.session.rollback()
         if "storage_key" in locals():
@@ -186,7 +188,7 @@ def update_candidate(candidate_id):
         return error(issue, 400)
     duplicate_values = {**values, "name": values.get("name", candidate.name)}
     if duplicate_candidate(duplicate_values, exclude_id=candidate.id):
-        return error("A candidate with this email already exists in your account.", 409)
+        return error("The candidate could not be updated with those details.", 409)
     for key, value in values.items():
         setattr(candidate, key, value)
     db.session.commit()
@@ -223,10 +225,12 @@ def associate_candidate(candidate_id):
 def download_resume(candidate_id):
     candidate = owned_candidate(candidate_id)
     if candidate is None or not candidate.resume_storage_key:
+        current_app.logger.warning("security_event=resume_access_denied recruiter_id=%s candidate_id=%s request_id=%s", current_user.id, candidate_id, request.environ.get("REQUEST_ID", "-"))
         return error("Resume not found.", 404)
     try:
         data = current_app.extensions["private_storage"].read(candidate.resume_storage_key)
     except FileNotFoundError:
         return error("Resume not found.", 404)
+    current_app.logger.info("security_event=resume_download recruiter_id=%s candidate_id=%s request_id=%s", current_user.id, candidate_id, request.environ.get("REQUEST_ID", "-"))
     return send_file(io.BytesIO(data), mimetype="application/octet-stream",
                      as_attachment=True, download_name=f"candidate-{candidate.id}-resume")

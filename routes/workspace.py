@@ -17,6 +17,17 @@ def owned_job(job_id):
     return Job.query.filter_by(id=job_id, recruiter_id=current_user.id).first()
 
 
+def csv_safe(value):
+    """Prevent spreadsheet applications from interpreting exported untrusted text as formulas."""
+    text = "" if value is None else str(value)
+    stripped = text.lstrip(" \t\r\n")
+    if stripped.startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+        return "'" + text
+    if stripped and ord(stripped[0]) < 32:
+        return "'" + text
+    return text
+
+
 @bp.get("/dashboard")
 @login_required
 def dashboard():
@@ -97,12 +108,12 @@ def workspace_report_csv():
             Interview.created_at.desc()
         ).first()
         writer.writerow([
-            application.candidate.name,
-            application.candidate.email or "",
-            application.job.title,
-            application.application_status,
-            interview.status if interview else "",
-            iso(interview.completed_at or interview.started_at or interview.created_at) if interview else "",
+            csv_safe(application.candidate.name),
+            csv_safe(application.candidate.email or ""),
+            csv_safe(application.job.title),
+            csv_safe(application.application_status),
+            csv_safe(interview.status if interview else ""),
+            csv_safe(iso(interview.completed_at or interview.started_at or interview.created_at) if interview else ""),
         ])
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="northstar-workspace-report.csv"'})
@@ -181,12 +192,12 @@ def interview_report_csv(interview_id):
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(["Interview Report"])
-    writer.writerow(["Job", interview.job.title])
-    writer.writerow(["Candidate", candidate.name])
-    writer.writerow(["Candidate email", candidate.email or ""])
-    writer.writerow(["Interview status", interview.status])
-    writer.writerow(["Interview date", iso(interview.completed_at or interview.started_at or interview.created_at)])
-    writer.writerow(["Recruiter notes", candidate.recruiter_notes or ""])
+    writer.writerow(["Job", csv_safe(interview.job.title)])
+    writer.writerow(["Candidate", csv_safe(candidate.name)])
+    writer.writerow(["Candidate email", csv_safe(candidate.email or "")])
+    writer.writerow(["Interview status", csv_safe(interview.status)])
+    writer.writerow(["Interview date", csv_safe(iso(interview.completed_at or interview.started_at or interview.created_at))])
+    writer.writerow(["Recruiter notes", csv_safe(candidate.recruiter_notes or "")])
     writer.writerow([])
     writer.writerow(["Question", "Candidate answer"])
     last_question = ""
@@ -194,12 +205,12 @@ def interview_report_csv(interview_id):
         if turn.speaker == "interviewer":
             last_question = turn.message
         elif turn.speaker == "candidate":
-            writer.writerow([last_question, turn.message])
+            writer.writerow([csv_safe(last_question), csv_safe(turn.message)])
     writer.writerow([])
     writer.writerow(["Evaluation criterion", "Evidence/status", "Strengths", "Areas to explore", "Summary"])
     if evaluation:
-        writer.writerow(["", "", "; ".join(evaluation.strengths), "; ".join(evaluation.improvement_areas), evaluation.summary])
+        writer.writerow(["", "", csv_safe("; ".join(evaluation.strengths)), csv_safe("; ".join(evaluation.improvement_areas)), csv_safe(evaluation.summary)])
         for criterion, value in evaluation.criterion_scores.items():
-            writer.writerow([criterion, str(value), "", "", ""])
+            writer.writerow([csv_safe(criterion), csv_safe(str(value)), "", "", ""])
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="interview-{interview.id}-report.csv"'})

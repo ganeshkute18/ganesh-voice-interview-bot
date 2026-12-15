@@ -315,6 +315,7 @@ def create_app(test_config=None):
     """Application factory used by Gunicorn, the Flask CLI, and tests."""
     import os
     import secrets
+    import uuid
     from datetime import timedelta
 
     from flask import request
@@ -407,6 +408,27 @@ def create_app(test_config=None):
     csrf.init_app(application)
     application.extensions["private_storage"] = storage_from_config(application.config)
 
+    @application.before_request
+    def assign_request_id():
+        request.environ["REQUEST_ID"] = request.headers.get("X-Request-ID", uuid.uuid4().hex)[:64]
+
+    @application.after_request
+    def apply_security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=(), payment=()"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        response.headers["X-Request-ID"] = str(request.environ.get("REQUEST_ID", "-"))
+        if os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER") == "true":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if request.path.startswith("/api/") or request.path.startswith("/candidate-api/"):
+            if not response.headers.get("Cache-Control"):
+                response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
+
     @login_manager.user_loader
     def load_user(user_id):
         try:
@@ -416,6 +438,7 @@ def create_app(test_config=None):
 
     @login_manager.unauthorized_handler
     def unauthorized():
+        application.logger.warning("security_event=access_denied path=%s method=%s request_id=%s", request.path, request.method, request.environ.get("REQUEST_ID", "-"))
         return jsonify({"ok": False, "error": {"message": "Authentication is required."}}), 401
 
     @application.errorhandler(413)
