@@ -1,12 +1,14 @@
 import hashlib
 import secrets
 import uuid
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, request
 from flask_login import current_user, login_required
 from sqlalchemy import case, func, update
 from sqlalchemy.exc import IntegrityError, OperationalError
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from extensions import db, limiter
 from models import Application, Interview, InterviewTurn, Job
@@ -21,13 +23,15 @@ from services.interview_engine import (
     start_interview,
 )
 from services.interview_validation import InterviewValidationError
+from services.audio_validation import AudioValidationError
+from services.voice_interview import question_audio, transcribe_candidate_audio
 
 bp = Blueprint("interviews", __name__, url_prefix="/api/interviews")
 candidate_bp = Blueprint("candidate_interviews", __name__, url_prefix="/candidate-api/interviews")
 
 
 def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invitation_use=False,
-                  expected_sequence=None, client_turn_id=None):
+                  expected_sequence=None, client_turn_id=None, turn_metadata=None):
     """Allocate and insert one turn atomically against the interview row."""
     try:
         conditions = [Interview.id == interview_id, Interview.status.in_(allowed_statuses)]
@@ -46,7 +50,8 @@ def allocate_turn(interview_id, speaker, message, allowed_statuses, count_invita
             db.session.rollback()
             return None, "The interview changed while your response was being saved. Refresh and retry."
         turn = InterviewTurn(interview_id=interview_id, sequence_number=sequence,
-                             speaker=speaker, message=message, client_turn_id=client_turn_id)
+                             speaker=speaker, message=message, client_turn_id=client_turn_id,
+                             turn_metadata=turn_metadata)
         db.session.add(turn)
         db.session.flush()
         db.session.commit()
@@ -247,6 +252,97 @@ def candidate_state(interview_id):
                     "awaiting_next_question": awaiting})
 
 
+@candidate_bp.get("/<int:interview_id>/voice-config")
+@limiter.limit("30 per minute")
+def candidate_voice_config(interview_id):
+    interview = invited_interview(interview_id)
+    if interview is None:
+        return error("Invitation not found.", 404)
+    issue = check_invitation(interview)
+    if issue:
+        return error(*issue)
+    return success({
+        "recording_enabled": bool(current_app.config.get("VOICE_RECORDING_ENABLED", True)),
+        "speech_playback_enabled": bool(current_app.config.get("VOICE_PLAYBACK_ENABLED", True)),
+        "supported_languages": current_app.config.get("VOICE_SUPPORTED_LANGUAGES", ["en"]),
+        "default_language": current_app.config.get("VOICE_DEFAULT_LANGUAGE", "en"),
+        "max_audio_bytes": current_app.config.get("VOICE_MAX_AUDIO_BYTES", 5 * 1024 * 1024),
+        "max_audio_seconds": current_app.config.get("VOICE_MAX_AUDIO_SECONDS", 90),
+        "supported_audio_types": ["audio/webm", "audio/ogg", "audio/wav", "audio/mpeg", "audio/mp4", "audio/flac"],
+        "raw_audio_retained": False,
+    })
+
+
+@candidate_bp.post("/<int:interview_id>/transcription")
+@limiter.limit("5 per minute")
+@limiter.limit("20 per hour")
+def candidate_transcription(interview_id):
+    interview = invited_interview(interview_id)
+    if interview is None:
+        return error("Invitation not found.", 404)
+    issue = check_invitation(interview)
+    if issue:
+        return error(*issue)
+    if interview.status != "in_progress":
+        return error("Start the interview before submitting a recording.", 409)
+    if not current_app.config.get("VOICE_RECORDING_ENABLED", True):
+        return error("Voice transcription is unavailable. You can type your response instead.", 503)
+    if not interview.turns or interview.turns[-1].speaker != "interviewer":
+        return error("Wait for the next interviewer question before recording a response.", 409)
+    audio_file = request.files.get("audio")
+    if audio_file is None:
+        return error("An audio recording is required.", 400)
+    try:
+        audio_bytes = audio_file.stream.read(current_app.config.get("VOICE_MAX_AUDIO_BYTES", 5 * 1024 * 1024) + 1)
+        language = request.form.get("language") or current_app.config.get("VOICE_DEFAULT_LANGUAGE", "en")
+        transcription = transcribe_candidate_audio(interview.id, audio_bytes, audio_file.mimetype, language)
+        receipt_payload = {
+            "interview_id": interview.id,
+            "transcript_hash": hashlib.sha256(transcription["transcript"].encode("utf-8")).hexdigest(),
+            "metadata": transcription["metadata"],
+        }
+        serializer = URLSafeTimedSerializer(current_app.secret_key, salt="candidate-voice-transcript")
+        return success({
+            "transcript": transcription["transcript"],
+            "language": transcription["language"],
+            "duration_seconds": transcription["duration_seconds"],
+            "voice_receipt": serializer.dumps(receipt_payload),
+        })
+    except AudioValidationError as exc:
+        return error(str(exc), 400)
+    except ValueError as exc:
+        return error(str(exc), 400)
+    except InterviewAIError as exc:
+        return error(str(exc), 503)
+    finally:
+        # Explicitly close Werkzeug's request-scoped stream even on validation/provider errors.
+        audio_file.close()
+
+
+@candidate_bp.post("/<int:interview_id>/questions/<int:sequence_number>/audio")
+@limiter.limit("5 per minute")
+@limiter.limit("30 per hour")
+def candidate_question_audio(interview_id, sequence_number):
+    interview = invited_interview(interview_id)
+    if interview is None:
+        return error("Invitation not found.", 404)
+    issue = check_invitation(interview)
+    if issue:
+        return error(*issue)
+    if not current_app.config.get("VOICE_PLAYBACK_ENABLED", True):
+        return error("Speech playback is unavailable. You can read the question instead.", 503)
+    try:
+        audio, mimetype, _metadata = question_audio(interview.id, sequence_number)
+    except ValueError as exc:
+        return error(str(exc), 404)
+    except InterviewAIError as exc:
+        return error(str(exc), 503)
+    response = current_app.response_class(audio, mimetype=mimetype)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @candidate_bp.post("/<int:interview_id>/start")
 @limiter.limit("5 per minute")
 def candidate_start(interview_id):
@@ -311,6 +407,7 @@ def candidate_response(interview_id):
     if not isinstance(message, str) or not message.strip() or len(message) > maximum_response:
         return error(f"message must contain 1 to {maximum_response} characters.", 400)
     client_turn_id = None
+    turn_metadata = {"source": "text"}
     if current_app.config.get("INTERVIEW_AI_ENABLED", True):
         raw_client_id = data.get("client_turn_id")
         try:
@@ -323,12 +420,26 @@ def candidate_response(interview_id):
                 return error("client_turn_id was already used for a different response.", 409)
             return success({"sequence_number": existing.sequence_number, "idempotent": True,
                             "next_question_pending": bool(interview.turns and interview.turns[-1].speaker == "candidate")})
+        receipt = data.get("voice_receipt")
+        if isinstance(receipt, str) and receipt:
+            serializer = URLSafeTimedSerializer(current_app.secret_key, salt="candidate-voice-transcript")
+            try:
+                proof = serializer.loads(receipt, max_age=current_app.config.get("VOICE_RECEIPT_TTL_SECONDS", 300))
+                expected_hash = hashlib.sha256(message.strip().encode("utf-8")).hexdigest()
+                if proof.get("interview_id") == interview.id and proof.get("transcript_hash") == expected_hash:
+                    provider = proof.get("metadata", {})
+                    turn_metadata = {"source": "voice", "speech_provider": provider.get("provider"), "speech_model": provider.get("model")}
+            except SignatureExpired:
+                # Expired provenance does not invalidate a candidate's response.
+                turn_metadata = {"source": "text"}
+            except (BadSignature, AttributeError):
+                return error("The voice transcript could not be verified. Please transcribe it again or type your response.", 400)
         if not interview.turns or interview.turns[-1].speaker != "interviewer":
             return error("Wait for the next interviewer question before submitting a response.", 409)
     turn, issue = allocate_turn(interview.id, "candidate", message.strip(), {"in_progress"},
                                 count_invitation_use=True,
                                 expected_sequence=interview.turn_sequence if client_turn_id else None,
-                                client_turn_id=client_turn_id)
+                                client_turn_id=client_turn_id, turn_metadata=turn_metadata)
     if issue:
         return error(issue, 409)
     data = {"sequence_number": turn.sequence_number, "speaker": turn.speaker,
