@@ -238,6 +238,9 @@ def candidate_state(interview_id):
     ai_enabled = current_app.config.get("INTERVIEW_AI_ENABLED", True)
     awaiting = bool(ai_enabled and interview.status == "in_progress" and interview.turns
                     and interview.turns[-1].speaker == "candidate")
+    ai_provider = current_app.config.get("LLM_PROVIDER", "gemini")
+    speech_provider = current_app.config.get("SPEECH_TO_TEXT_PROVIDER", "groq")
+    speech_free_tier_ready = current_app.config.get("SPEECH_PROVIDER_BILLING_TIER", "unknown") == "free"
     return success({"id": interview.id, "status": interview.status,
                     "scheduled_at": iso(interview.scheduled_at), "started_at": iso(interview.started_at),
                     "completed_at": iso(interview.completed_at), "job": {"title": interview.job.title,
@@ -249,7 +252,12 @@ def candidate_state(interview_id):
                     "total_question_count": interview.total_question_count,
                     "max_questions": current_app.config.get("INTERVIEW_MAX_QUESTIONS", 12),
                     "current_stage": interview.current_stage,
-                    "awaiting_next_question": awaiting})
+                    "awaiting_next_question": awaiting,
+                    "privacy": {
+                        "raw_audio_retained": False,
+                        "text_answers_processed_by": ai_provider,
+                        "voice_audio_processed_by": speech_provider if speech_free_tier_ready else "not enabled",
+                    }})
 
 
 @candidate_bp.get("/<int:interview_id>/voice-config")
