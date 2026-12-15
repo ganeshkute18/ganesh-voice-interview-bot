@@ -84,6 +84,7 @@ class PhaseFiveVoiceTests(unittest.TestCase):
             "VOICE_MAX_AUDIO_SECONDS": 2,
             "VOICE_SUPPORTED_LANGUAGES": ["en", "hi"],
             "VOICE_DEFAULT_LANGUAGE": "en",
+            "SPEECH_PROVIDER_BILLING_TIER": "free",
         })
         with self.app.app_context():
             db.create_all()

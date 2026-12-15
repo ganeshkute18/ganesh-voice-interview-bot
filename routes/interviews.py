@@ -12,7 +12,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from extensions import db, limiter
 from models import Application, Interview, InterviewTurn, Job
-from routes.common import error, interview_json, iso, success
+from routes.common import candidate_token_rate_key, error, interview_json, iso, success
 from services.groq_client import InterviewAIError
 from services.interview_engine import (
     InterviewConflict,
@@ -261,9 +261,10 @@ def candidate_voice_config(interview_id):
     issue = check_invitation(interview)
     if issue:
         return error(*issue)
+    speech_free_tier_ready = current_app.config.get("SPEECH_PROVIDER_BILLING_TIER", "unknown") == "free"
     return success({
-        "recording_enabled": bool(current_app.config.get("VOICE_RECORDING_ENABLED", True)),
-        "speech_playback_enabled": bool(current_app.config.get("VOICE_PLAYBACK_ENABLED", True)),
+        "recording_enabled": bool(current_app.config.get("VOICE_RECORDING_ENABLED", True)) and speech_free_tier_ready,
+        "speech_playback_enabled": bool(current_app.config.get("VOICE_PLAYBACK_ENABLED", True)) and speech_free_tier_ready,
         "supported_languages": current_app.config.get("VOICE_SUPPORTED_LANGUAGES", ["en"]),
         "default_language": current_app.config.get("VOICE_DEFAULT_LANGUAGE", "en"),
         "max_audio_bytes": current_app.config.get("VOICE_MAX_AUDIO_BYTES", 5 * 1024 * 1024),
@@ -345,6 +346,7 @@ def candidate_question_audio(interview_id, sequence_number):
 
 @candidate_bp.post("/<int:interview_id>/start")
 @limiter.limit("5 per minute")
+@limiter.shared_limit("40 per day", scope="candidate-ai-generation", key_func=candidate_token_rate_key)
 def candidate_start(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -392,6 +394,7 @@ def candidate_start(interview_id):
 
 @candidate_bp.post("/<int:interview_id>/responses")
 @limiter.limit("10 per minute")
+@limiter.shared_limit("40 per day", scope="candidate-ai-generation", key_func=candidate_token_rate_key)
 def candidate_response(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -456,6 +459,7 @@ def candidate_response(interview_id):
 
 @candidate_bp.post("/<int:interview_id>/next-question")
 @limiter.limit("10 per minute")
+@limiter.shared_limit("40 per day", scope="candidate-ai-generation", key_func=candidate_token_rate_key)
 def candidate_next_question(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:
@@ -483,6 +487,7 @@ def candidate_next_question(interview_id):
 
 @candidate_bp.post("/<int:interview_id>/complete")
 @limiter.limit("5 per minute")
+@limiter.shared_limit("40 per day", scope="candidate-ai-generation", key_func=candidate_token_rate_key)
 def candidate_complete(interview_id):
     interview = invited_interview(interview_id)
     if interview is None:

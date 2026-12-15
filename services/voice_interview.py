@@ -16,6 +16,8 @@ from services.text_to_speech import text_to_speech_provider
 
 
 def transcribe_candidate_audio(interview_id, audio_bytes, mimetype, language=None):
+    if current_app.config.get("SPEECH_PROVIDER_BILLING_TIER", "unknown") != "free":
+        raise InterviewAIError("Speech provider free-tier access is not confirmed. You can type your response instead.", "free_tier_not_confirmed")
     max_bytes = current_app.config.get("VOICE_MAX_AUDIO_BYTES", 5 * 1024 * 1024)
     max_seconds = current_app.config.get("VOICE_MAX_AUDIO_SECONDS", 90)
     audio_format, duration = validate_audio(audio_bytes, mimetype, max_bytes, max_seconds)
@@ -54,6 +56,8 @@ def _valid_mp3(audio):
 
 
 def question_audio(interview_id, sequence_number):
+    if current_app.config.get("SPEECH_PROVIDER_BILLING_TIER", "unknown") != "free":
+        raise InterviewAIError("Speech playback is disabled until free-tier access is confirmed.", "free_tier_not_confirmed")
     interview = db.session.get(Interview, interview_id)
     if interview is None or interview.status not in {"in_progress", "completed"}:
         raise ValueError("This interview does not have a question ready for playback.")

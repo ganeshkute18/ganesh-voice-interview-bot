@@ -1,8 +1,18 @@
-from flask import jsonify
+import hashlib
+
+from flask import jsonify, request
+from flask_limiter.util import get_remote_address
 
 
 def error(message, status):
     return jsonify({"ok": False, "error": {"message": message}}), status
+
+
+def candidate_token_rate_key():
+    """Rate-limit candidate AI requests by a non-reversible invitation token digest."""
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    return "candidate:" + hashlib.sha256(token.encode("utf-8")).hexdigest() if token else get_remote_address()
 
 
 def success(data, status=200):

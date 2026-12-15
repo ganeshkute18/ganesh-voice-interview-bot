@@ -179,6 +179,7 @@ kbd { padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; color
 .notice { padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; line-height: 1.5; }
 .notice-error { color: #b42318; border-color: #fecdca; background: #fff6f5; }
 .notice-success { color: #067647; border-color: #abefc6; background: #f0fdf5; }
+.ai-service-status { margin: 10px 24px 0; }
 .toast-stack { position: fixed; right: 20px; bottom: 18px; z-index: 150; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); }
 .toast { display: flex; align-items: center; gap: 9px; padding: 11px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; }
 .toast-success > svg { color: #067647; }.toast-error > svg { color: #b42318; }.toast-info > svg { color: var(--brand); }

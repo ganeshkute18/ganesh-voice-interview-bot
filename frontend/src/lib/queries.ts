@@ -10,6 +10,7 @@ export const keys = {
   interviews: ['interviews'] as const,
   interview: (id: number) => ['interview', id] as const,
   evaluations: ['evaluations'] as const,
+  aiStatus: ['ai-status'] as const,
 }
 
 export function useJobs() {
@@ -29,4 +30,7 @@ export function useInterview(id: number) {
 }
 export function useEvaluations() {
   return useQuery({ queryKey: keys.evaluations, queryFn: api.evaluations })
+}
+export function useAIStatus() {
+  return useQuery({ queryKey: keys.aiStatus, queryFn: api.aiStatus, retry: false, staleTime: 60_000 })
 }

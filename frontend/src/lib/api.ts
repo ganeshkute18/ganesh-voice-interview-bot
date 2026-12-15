@@ -1,5 +1,6 @@
 import type {
   ApiEnvelope,
+  AIProviderStatus,
   Candidate,
   CandidateInterviewState,
   CandidateTranscription,
@@ -57,6 +58,7 @@ const params = (values: Record<string, string | number | undefined>) => {
 }
 
 export const api = {
+  aiStatus: () => request<AIProviderStatus>('/api/ai/status'),
   me: () => request<Recruiter>('/api/auth/me'),
   login: (body: { email: string; password: string }) => request<Recruiter>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   register: (body: { name: string; email: string; password: string }) => request<Recruiter>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }),
@@ -91,13 +93,14 @@ export const api = {
     const body = await response.json().catch(() => ({})) as { question?: string; error?: string | { message?: string } }
     if (!response.ok || !body.question) {
       const message = typeof body.error === 'string' ? body.error : body.error?.message
-      throw new ApiError(message ?? 'Unable to draft a question. Check that Groq is configured.', response.status)
+      throw new ApiError(message ?? 'Unable to draft a question. Check the configured AI provider.', response.status)
     }
     return body.question
   },
   revokeInterview: (id: number) => request<Interview>(`/api/interviews/${id}/revoke`, { method: 'POST', body: '{}' }),
   evaluations: () => request<Evaluation[]>('/api/evaluations'),
   evaluation: (id: number) => request<Evaluation>(`/api/evaluations/${id}`),
+  generateEvaluation: (id: number) => request<Evaluation>(`/api/evaluations/${id}/generate`, { method: 'POST', body: '{}' }),
   saveEvaluation: (id: number, body: Pick<Evaluation, 'criterion_scores' | 'strengths' | 'improvement_areas' | 'summary'>) => request<Evaluation>(`/api/evaluations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   candidateInterview: (id: number, token: string) => request<CandidateInterviewState>(`/candidate-api/interviews/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
   prepareInterviewPlan: (id: number) => request<{ interview_id: number; interview_plan: NonNullable<Interview['interview_plan']>; current_stage: string }>(`/api/interviews/${id}/prepare`, { method: 'POST', body: '{}' }),

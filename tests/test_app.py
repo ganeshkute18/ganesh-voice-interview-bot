@@ -48,20 +48,8 @@ class InterviewRequestTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"const csrfToken =", response.data)
 
-    def test_chat_passes_its_own_job_and_resume_to_groq(self):
+    def test_chat_passes_sanitized_request_scoped_context_to_provider(self):
         captured = {}
-
-        class Completions:
-            @staticmethod
-            def create(**kwargs):
-                captured.update(kwargs)
-
-                class Choice:
-                    message = type("Message", (), {"content": "Tell me about your project."})()
-
-                return type("Response", (), {"choices": [Choice()]})()
-
-        fake_client = type("Client", (), {"chat": type("Chat", (), {"completions": Completions})()})()
         payload = {
             "message": "I built a service.",
             "history": [],
@@ -69,13 +57,15 @@ class InterviewRequestTests(unittest.TestCase):
             "job": {"role": "Backend Engineer", "description": "Build APIs", "skills": ["Python"]},
         }
 
-        with patch.object(app, "get_groq_client", return_value=fake_client):
+        with patch("services.llm_client.generate_json", side_effect=lambda prompt, payload, max_tokens: (
+            captured.update(prompt=prompt, payload=payload) or {"reply": "Tell me about your project."},
+            {"provider": "gemini", "model": "test", "attempts": 1},
+        )):
             response = self.client.post("/chat", json=payload, headers=self.headers)
 
         self.assertEqual(response.status_code, 200)
-        prompt = captured["messages"][0]["content"]
-        self.assertIn("Candidate A", prompt)
-        self.assertIn("Backend Engineer", prompt)
+        self.assertNotIn("Candidate A", str(captured["payload"]))
+        self.assertIn("Backend Engineer", captured["prompt"])
 
     def test_legacy_endpoints_require_recruiter_authentication(self):
         client = self.test_app.test_client()

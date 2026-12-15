@@ -15,7 +15,7 @@ All recruiter endpoints use a session cookie and require authentication. JSON re
 Send the returned `csrf_token` in the `X-CSRFToken` request header for every recruiter write request.
 Registration is limited to 5 requests per hour per client address; login and retained legacy AI routes are limited to 10 per minute. Candidate invitation endpoints are limited per client address. Production must set `RATELIMIT_STORAGE_URI` to a shared store such as Redis; local development defaults to in-memory limits.
 
-Required deployment settings include `SECRET_KEY`, PostgreSQL `DATABASE_URL`, `GROQ_API_KEY` for contextual interviews and retained legacy AI routes, and `RATELIMIT_STORAGE_URI` (for example, a private Redis URL). `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. `PRIVATE_UPLOAD_DIR` is optional and defaults to `instance/private_uploads`; configure persistent private storage if uploaded resumes must survive instance replacement.
+Required deployment settings include `SECRET_KEY`, PostgreSQL `DATABASE_URL`, the selected provider key/model, explicit free-tier confirmation in zero-cost mode, and `RATELIMIT_STORAGE_URI` (for example, a private Redis URL). See `.env.example` and [AI Provider Setup](AI_PROVIDER_SETUP.md). No model ID defaults to a paid model. `PRIVATE_UPLOAD_DIR` is optional and defaults to `instance/private_uploads`; configure persistent private storage if uploaded resumes must survive instance replacement.
 
 ## Jobs
 
@@ -49,6 +49,7 @@ Candidate list query parameters: `q`, `job_id`, and `status`. Candidate emails a
 | POST | `/api/interviews/{interview_id}/prepare` | Generate and persist an interview plan for an owned interview that has not started. Requires recruiter session and CSRF. Limited to 5/minute. |
 | POST | `/api/interviews/{interview_id}/turns` | Persist an interviewer turn. JSON: `message`. |
 | POST | `/api/interviews/{interview_id}/revoke` | Revoke the invitation and cancel the interview. |
+| GET | `/api/ai/status` | Authenticated, rate-limited provider/model health via metadata probe. Does not generate text or include keys. |
 | GET | `/candidate-api/interviews/{interview_id}` | Validate the bearer invitation and retrieve its interview state/history. |
 | POST | `/candidate-api/interviews/{interview_id}/start` | Start or resume the AI interview. Creates a plan if needed and saves the opening question atomically. A scheduled interview cannot start before its timezone-aware `scheduled_at` time (HTTP 409). Limited to 5/minute. |
 | POST | `/candidate-api/interviews/{interview_id}/responses` | Save one candidate response and attempt the next contextual question. JSON: `message`, `client_turn_id` (UUID idempotency key). The response remains saved if Groq is unavailable; `next_question_pending` indicates a retry is needed. Limited to 10/minute. |
@@ -87,5 +88,6 @@ Candidate state polling is read-only and does not increment invitation usage. Th
 | --- | --- | --- |
 | GET | `/api/evaluations` | List evaluations for the recruiter's interviews. |
 | GET, PUT | `/api/evaluations/{interview_id}` | Read or save/edit an evaluation for an owned interview. JSON fields: `criterion_scores` object, `strengths` string array, `improvement_areas` string array, and `summary`. |
+| POST | `/api/evaluations/{interview_id}/generate` | Generate a recruiter-reviewable AI evidence draft for an owned completed interview. Only exact excerpts from candidate answers are accepted as evidence. Limited to 5/hour. |
 
-Evaluation writes are recruiter-entered or service-provided data; Phase 2 does not generate an AI assessment.
+AI evaluation responses carry `ai_draft=true`. Saving edits through PUT marks the evaluation as recruiter-reviewed (`ai_draft=false`). AI output is not a hiring decision; recruiters must verify and may override all content.

@@ -3,12 +3,13 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
 from flask import current_app
-from sqlalchemy import case, func, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from extensions import db
 from models import Interview, InterviewTurn
 from services.groq_client import InterviewAIError, generate_json
+from services.llm_client import claim_generation_budget
 from services.interview_context import build_context
 from services.interview_planner import create_plan
 from services.interview_prompts import INITIAL_QUESTION_PROMPT, NEXT_QUESTION_PROMPT
@@ -38,6 +39,31 @@ def _plan_context(interview, plan=None):
     return context
 
 
+def _record_generation(metadata, provider_meta):
+    """Keep provider and token counters without retaining prompts or candidate content."""
+    if not provider_meta:
+        return
+    metadata["last_generation"] = provider_meta
+    metadata["generation_count"] = int(metadata.get("generation_count", 0)) + 1
+    usage = dict(metadata.get("provider_usage") or {})
+    call_usage = provider_meta.get("provider_usage") or {
+        provider_meta.get("provider", "unknown"): {
+            "requests": int(provider_meta.get("attempts", 1)),
+            "input_tokens": provider_meta.get("input_tokens"),
+            "output_tokens": provider_meta.get("output_tokens"),
+        }
+    }
+    for provider, counts in call_usage.items():
+        item = dict(usage.get(provider) or {"requests": 0, "input_tokens": 0, "output_tokens": 0})
+        item["requests"] = int(item.get("requests", 0)) + int(counts.get("requests", 0))
+        for key in ("input_tokens", "output_tokens"):
+            count = counts.get(key)
+            if isinstance(count, int) and count >= 0:
+                item[key] = int(item.get(key, 0)) + count
+        usage[provider] = item
+    metadata["provider_usage"] = usage
+
+
 def prepare_plan(interview_id):
     interview = db.session.get(Interview, interview_id)
     if interview is None:
@@ -47,7 +73,9 @@ def prepare_plan(interview_id):
     if interview.status not in {"invited", "scheduled"} or interview.started_at is not None:
         raise InterviewStateError("An interview plan cannot be replaced after the interview has started.")
     plan, provider_meta = create_plan(interview)
-    metadata = {**(interview.ai_metadata or {}), "plan_generation": provider_meta}
+    metadata = dict(interview.ai_metadata or {})
+    metadata["plan_generation"] = provider_meta
+    _record_generation(metadata, provider_meta)
     result = db.session.execute(update(Interview).where(
         Interview.id == interview.id,
         Interview.status.in_({"invited", "scheduled"}),
@@ -70,6 +98,7 @@ def _generate_initial(interview, plan):
     for retry in range(2):
         if retry:
             context["validation_note"] = "The prior JSON did not satisfy the schema. Return one valid question for a competency in the plan."
+        claim_generation_budget(interview.id)
         raw, metadata = generate_json(INITIAL_QUESTION_PROMPT, context, max_tokens=500)
         try:
             result = validate_initial_question(raw, {item["id"] for item in competencies})
@@ -100,8 +129,8 @@ def start_interview(interview_id):
     metadata = dict(interview.ai_metadata or {})
     if plan_meta:
         metadata["plan_generation"] = plan_meta
-    metadata["last_generation"] = question_meta
-    metadata["generation_count"] = int(metadata.get("generation_count", 0)) + 1
+        _record_generation(metadata, plan_meta)
+    _record_generation(metadata, question_meta)
     try:
         result = db.session.execute(update(Interview).where(
             Interview.id == interview.id,
@@ -164,8 +193,9 @@ def _is_duplicate(question, turns):
     return False
 
 
-def _closing_message(context, metadata):
+def _closing_message(context, metadata, interview_id):
     closing_context = {**context, "closing_required": True}
+    claim_generation_budget(interview_id)
     raw, provider_meta = generate_json(
         NEXT_QUESTION_PROMPT + "\nThe interview has reached its configured limit. Return action close and a concise respectful closing_message; do not ask another question.",
         closing_context,
@@ -174,8 +204,7 @@ def _closing_message(context, metadata):
     checked = validate_followup(raw, set())
     if checked["action"] != "close":
         raise InterviewValidationError("The AI interviewer did not return a closing message.")
-    metadata["last_generation"] = provider_meta
-    metadata["generation_count"] = int(metadata.get("generation_count", 0)) + 1
+    _record_generation(metadata, provider_meta)
     return checked["closing_message"]
 
 
@@ -186,7 +215,7 @@ def complete_interview_early(interview_id):
     if interview.status != "in_progress" or not interview.interview_plan:
         raise InterviewStateError("This interview cannot be completed in its current state.")
     metadata = dict(interview.ai_metadata or {})
-    message = _closing_message(_plan_context(interview), metadata)
+    message = _closing_message(_plan_context(interview), metadata, interview.id)
     now = datetime.now(timezone.utc)
     try:
         result = db.session.execute(update(Interview).where(
@@ -232,6 +261,7 @@ def generate_next_question(interview_id):
         raise InterviewStateError("This interview is not ready for an AI question.")
     if not interview.turns or interview.turns[-1].speaker != "candidate":
         raise InterviewStateError("A candidate response is required before generating the next question.")
+    expected_sequence = interview.turn_sequence
 
     context = _plan_context(interview)
     plan = interview.interview_plan
@@ -262,7 +292,14 @@ def generate_next_question(interview_id):
     for retry in range(2):
         if retry:
             context["validation_note"] = "The previous output was invalid or repeated a question. Produce a different, valid next step using the allowed competency IDs."
+        claim_generation_budget(interview.id)
         raw, provider_meta = generate_json(NEXT_QUESTION_PROMPT, context, max_tokens=600)
+        current_sequence = db.session.execute(
+            select(Interview.turn_sequence).where(Interview.id == interview_id)
+        ).scalar_one_or_none()
+        if current_sequence != expected_sequence:
+            db.session.rollback()
+            raise InterviewConflict("Another request already advanced this interview. Please refresh.")
         try:
             result = validate_followup(raw, all_ids)
             if result["action"] == "close":
@@ -289,8 +326,7 @@ def generate_next_question(interview_id):
                 raise InterviewAIError("The AI interviewer returned an invalid next step. Please retry.")
             result = None
     if provider_meta:
-        metadata["last_generation"] = provider_meta
-        metadata["generation_count"] = int(metadata.get("generation_count", 0)) + 1
+        _record_generation(metadata, provider_meta)
 
     new_covered = list(covered)
     new_stage = "active"
@@ -302,7 +338,7 @@ def generate_next_question(interview_id):
     new_progress = interview.progress
 
     if closing_required or (result and result["action"] == "close"):
-        message = result["closing_message"] if result and result["action"] == "close" else _closing_message(context, metadata)
+        message = result["closing_message"] if result and result["action"] == "close" else _closing_message(context, metadata, interview.id)
         if current and current not in new_covered:
             new_covered.append(current)
         new_progress = round(100 * len(new_covered) / max(1, len(all_ids)), 1)
@@ -317,7 +353,7 @@ def generate_next_question(interview_id):
             if current and current not in new_covered:
                 new_covered.append(current)
             if len(new_covered) >= len(all_ids):
-                message = _closing_message(context, metadata)
+                message = _closing_message(context, metadata, interview.id)
                 new_progress = 100.0
                 new_stage = "completed"
                 new_current = None

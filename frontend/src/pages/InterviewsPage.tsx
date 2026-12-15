@@ -56,7 +56,7 @@ export function InterviewPage() {
     const record = interview.data!
     const [candidate, job] = await Promise.all([api.candidate(record.candidate_id), api.job(record.job_id)])
     if (!candidate.resume_text) throw new Error('Upload a resume for this candidate before drafting a question.')
-    if (!job.required_skills.length) throw new Error('Add at least one required skill to this job before drafting a Groq question.')
+    if (!job.required_skills.length) throw new Error('Add at least one required skill to this job before drafting an AI question.')
     return api.askInterviewQuestion(candidate.resume_text, { role: job.title, description: job.description, skills: job.required_skills }, (record.turns ?? []).filter((turn) => turn.speaker === 'candidate').map((turn) => turn.message))
   }, onSuccess: (question) => { form.setValue('message', question, { shouldValidate: true }); notify('Question drafted from the candidate resume and job rubric.', 'info') }, onError: (error) => notify(fieldError(error), 'error') })
   const preparePlan = useMutation({ mutationFn: () => api.prepareInterviewPlan(id), onSuccess: () => { void client.invalidateQueries({ queryKey: keys.interview(id) }); notify('Candidate-specific interview plan prepared.') }, onError: (error) => notify(fieldError(error), 'error') })

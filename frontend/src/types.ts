@@ -111,6 +111,15 @@ export interface Evaluation {
   improvement_areas: string[]
   summary: string
   created_at: string
+  ai_draft?: boolean
+}
+
+export interface AIProviderStatus {
+  provider: string
+  zero_cost_mode: boolean
+  fallback_enabled: boolean
+  live_probe_performed: boolean
+  providers: Record<string, { configured: boolean; model: string; free_tier_confirmed: boolean; ready: boolean; health?: string }>
 }
 
 export interface CandidateInterviewState {

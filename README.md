@@ -64,9 +64,9 @@ Build: pip install -r requirements.txt && flask --app app db upgrade
 Start: gunicorn app:app
 ```
 
-Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. Set `GROQ_API_KEY` for contextual AI interviews, speech transcription, speech synthesis, and retained legacy AI endpoints. Set `PRIVATE_UPLOAD_DIR` to persistent private storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
+Configure `SECRET_KEY`, PostgreSQL `DATABASE_URL`, and a shared Redis `RATELIMIT_STORAGE_URI` in Render. LLM provider keys stay server-side; see [AI Provider Setup](docs/AI_PROVIDER_SETUP.md) and [AI Cost and Quotas](docs/AI_COST_AND_QUOTAS.md). Zero-cost mode is enabled by default and blocks calls until an operator confirms the provider free tier. Speech is also gated; text fallback remains available. Set `PRIVATE_UPLOAD_DIR` to private persistent storage if uploaded resumes must survive instance replacement. The backend rejects SQLite and in-memory rate-limit storage in production.
 
-AI interview tuning is server-side: `GROQ_MODEL`, `INTERVIEW_AI_TIMEOUT_SECONDS`, `INTERVIEW_AI_RETRIES`, `INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION`, `INTERVIEW_MAX_QUESTIONS`, `INTERVIEW_MAX_DURATION_MINUTES`, `INTERVIEW_MAX_RESPONSE_LENGTH`, and `INTERVIEW_CONTEXT_MAX_CHARS`. STT and TTS providers are selected independently with `SPEECH_TO_TEXT_PROVIDER` and `TEXT_TO_SPEECH_PROVIDER`; the current Groq adapters use `GROQ_STT_MODEL`, `GROQ_TTS_MODEL`, and `GROQ_TTS_VOICE`. Provider timeout, retries, supported languages, upload size/duration, and the private generated-question audio cache use the documented `SPEECH_PROVIDER_*` and `VOICE_*` settings. Candidate recordings are processed in request memory and never retained. Question audio cache files contain only generated interviewer speech and are private, expire by TTL, and are not exposed by public URLs. No Groq credential or prompt is returned to the browser.
+LLM provider, models, timeout, bounded retries, input/output limits, per-interview call budget, and free-tier guards use the `LLM_*`, `GEMINI_*`, and `GROQ_*` settings in `.env.example`. The recruiter AI settings page reports provider/model availability. See [AI Architecture](docs/AI_ARCHITECTURE.md) and [Interview Engine](docs/INTERVIEW_ENGINE.md). STT and TTS providers are selected independently; `SPEECH_ZERO_COST_MODE` gates paid speech APIs unless a free tier is confirmed. Candidate recordings are processed in request memory and never retained. Question audio cache files contain only generated interviewer speech and are private, expire by TTL, and are not exposed by public URLs. No API credential or prompt is returned to the browser.
 
 When frontend code changes, run `npm ci && npm run build` from `frontend/` and commit the refreshed `frontend/dist` files with the source. This keeps the current Python runtime deployment self-contained.
 
@@ -81,8 +81,9 @@ Required production environment variables:
 - `SECRET_KEY`: stable secret for session cookies and CSRF.
 - `DATABASE_URL`: PostgreSQL on Render; SQLite defaults are for local development.
 - `RATELIMIT_STORAGE_URI`: shared store such as the Render Redis/Key Value URL.
-- `GROQ_API_KEY`: required for contextual AI interviews and retained legacy AI routes.
-- `GROQ_MODEL`: Groq model ID; defaults to `openai/gpt-oss-120b`.
+- `LLM_PROVIDER`: `gemini` or `groq`.
+- `GEMINI_API_KEY` and `GEMINI_MODEL` for Gemini, or `GROQ_API_KEY` and `GROQ_MODEL` for Groq/fallback.
+- `LLM_GEMINI_BILLING_TIER` / `LLM_GROQ_BILLING_TIER`: keep `unknown` until the provider dashboard confirms free-tier status.
 - `PRIVATE_UPLOAD_DIR`: optional private disk/storage path for original resumes.
 
 ## Scope notes

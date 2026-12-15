@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, ChevronDown, CircleHelp, LogOut, Menu, Moon, Search, Sun, X } from 'lucide-react'
 import { api } from '../lib/api'
-import { useCandidates, useInterviews, useJobs } from '../lib/queries'
+import { useAIStatus, useCandidates, useInterviews, useJobs } from '../lib/queries'
 import { primaryNavigation, utilityNavigation } from '../data/navigation'
 import type { Recruiter } from '../types'
 import { useToast } from './ui'
@@ -19,6 +19,8 @@ export function AppShell({ user }: AppShellProps) {
   const jobs = useJobs()
   const candidates = useCandidates()
   const interviews = useInterviews()
+  const aiStatus = useAIStatus()
+  const activeAIProvider = aiStatus.data?.providers[aiStatus.data.provider]
   const client = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
@@ -89,6 +91,8 @@ export function AppShell({ user }: AppShellProps) {
           <div className="popover-anchor"><button className="top-avatar" onClick={() => setMenu(menu === 'profile' ? null : 'profile')} aria-label="Open profile menu">{user.name.slice(0, 1).toUpperCase()}</button>{menu === 'profile' ? <div className="popover profile-popover"><div className="profile-menu-user"><strong>{user.name}</strong><span>{user.email}</span></div><Link to="/settings" onClick={() => setMenu(null)}>Account settings</Link><button className="logout-link" onClick={() => logout.mutate()}><LogOut size={15}/> Sign out</button></div> : null}</div>
         </div>
       </header>
+      {aiStatus.isSuccess && !activeAIProvider?.ready ? <div className="notice notice-error ai-service-status" role="status">AI interview service is unavailable. Check provider credentials, model access, and free-tier status. Saved interview answers remain available.</div> : null}
+      {aiStatus.isSuccess && activeAIProvider?.ready && activeAIProvider.health !== 'available' ? <div className="notice ai-service-status" role="status">AI provider configuration is ready, but the model health check failed ({activeAIProvider.health}). New AI requests may be temporarily unavailable.</div> : null}
       <main className="page-content"><Outlet /></main>
       <footer className="workspace-footer"><span>Northstar recruiting</span><span>Structured interviews, with people at the center.</span></footer>
     </div>

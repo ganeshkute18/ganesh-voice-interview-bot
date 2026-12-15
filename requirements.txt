@@ -5,6 +5,7 @@ flask-sqlalchemy
 flask-wtf
 Flask-Limiter[redis]
 groq
+google-genai
 gunicorn
 pdfplumber
 python-docx

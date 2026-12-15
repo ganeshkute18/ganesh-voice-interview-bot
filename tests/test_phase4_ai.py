@@ -356,6 +356,22 @@ class PhaseFourInterviewTests(unittest.TestCase):
         self.assertEqual(responses[0].status_code, 200)
         self.assertEqual(responses[-1].status_code, 429)
 
+    def test_atomic_interview_request_budget_blocks_work_without_losing_state(self):
+        self.app.config["LLM_MAX_REQUESTS_PER_INTERVIEW"] = 2
+        interview_id, token, _ = self.create_invitation()
+        with patch("services.interview_planner.generate_json", return_value=self.provider(PLAN)), patch(
+            "services.interview_engine.generate_json", return_value=self.provider(OPENING)
+        ) as question_provider:
+            response = self.recruiter.post(f"/candidate-api/interviews/{interview_id}/start", json={}, headers=self.bearer(token))
+        self.assertEqual(response.status_code, 503)
+        question_provider.assert_not_called()
+        with self.app.app_context():
+            interview = db.session.get(Interview, interview_id)
+            self.assertEqual(interview.ai_request_count, 2)
+            self.assertEqual(interview.status, "invited")
+            self.assertEqual(interview.turns, [])
+            self.assertIsNone(interview.started_at)
+
 
 if __name__ == "__main__":
     unittest.main()
