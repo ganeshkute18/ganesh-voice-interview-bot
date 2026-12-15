@@ -10,3 +10,5 @@ gunicorn
 pdfplumber
 python-docx
 psycopg[binary]
+azure-identity
+azure-storage-blob

@@ -104,3 +104,7 @@ Run Python tests with `.venv\Scripts\python.exe -m unittest discover -s tests -v
 ## Security and privacy
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting and implemented controls, [PRIVACY.md](PRIVACY.md) for data lifecycle behavior, [DATA_RETENTION.md](DATA_RETENTION.md) for retention/deletion limitations, and [THREAT_MODEL.md](THREAT_MODEL.md) for assets, trust boundaries, and residual risks.
+
+## Azure deployment foundation
+
+Deployment templates and documentation are under [infra/](infra/) and [docs/azure-architecture.md](docs/azure-architecture.md). The repository does not provision Azure resources. Deployment requires manual Azure approval and GitHub OIDC environment configuration. See [docs/azure-deployment-guide.md](docs/azure-deployment-guide.md), [docs/azure-cost-estimate.md](docs/azure-cost-estimate.md), [docs/azure-rollback-and-cleanup.md](docs/azure-rollback-and-cleanup.md), and [docs/github-oidc-setup.md](docs/github-oidc-setup.md).

@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import tempfile
 import time
 
 from flask import current_app
@@ -40,13 +39,11 @@ def transcribe_candidate_audio(interview_id, audio_bytes, mimetype, language=Non
     }
 
 
-def _speech_cache_path(interview_id, sequence_number, turn):
+def _speech_cache_key(interview_id, sequence_number, turn):
     model = current_app.config.get("GROQ_TTS_MODEL", "canopylabs/orpheus-v1-english")
     voice = current_app.config.get("GROQ_TTS_VOICE", "troy")
     digest = hashlib.sha256(f"{interview_id}:{sequence_number}:{model}:{voice}:{turn.message}".encode("utf-8")).hexdigest()
-    root = os.path.abspath(current_app.config["PRIVATE_UPLOAD_DIR"])
-    directory = os.path.join(root, "speech_cache")
-    return os.path.join(directory, digest + ".mp3")
+    return f"speech_cache/{digest}.mp3"
 
 
 def _valid_mp3(audio):
@@ -64,37 +61,30 @@ def question_audio(interview_id, sequence_number):
     turn = InterviewTurn.query.filter_by(interview_id=interview_id, sequence_number=sequence_number, speaker="interviewer").first()
     if turn is None:
         raise ValueError("That interviewer question was not found.")
-    path = _speech_cache_path(interview_id, sequence_number, turn)
+    cache_key = _speech_cache_key(interview_id, sequence_number, turn)
     ttl = current_app.config.get("VOICE_TTS_CACHE_TTL_SECONDS", 86400)
-    try:
-        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        if os.path.isfile(path):
-            if time.time() - os.path.getmtime(path) <= ttl:
-                with open(path, "rb") as cached:
-                    cached_audio = cached.read()
-                if _valid_mp3(cached_audio):
-                    return cached_audio, "audio/mpeg", {"cached": True}
-            os.remove(path)
-    except OSError:
-        # Caching is an optimization. A private-storage issue must not prevent playback.
-        pass
+    storage = current_app.extensions["private_storage"]
+    if current_app.config.get("STORAGE_BACKEND", "local") == "local":
+        try:
+            path = (os.path.abspath(current_app.config["PRIVATE_UPLOAD_DIR"]) + os.sep +
+                    cache_key.replace("/", os.sep))
+            if os.path.isfile(path):
+                if time.time() - os.path.getmtime(path) <= ttl:
+                    cached_audio = storage.get(cache_key)
+                    if _valid_mp3(cached_audio):
+                        return cached_audio, "audio/mpeg", {"cached": True}
+                storage.delete(cache_key)
+        except (OSError, FileNotFoundError):
+            pass
     audio, mimetype, metadata = text_to_speech_provider().synthesize(turn.message)
     maximum = current_app.config.get("VOICE_MAX_TTS_BYTES", 5 * 1024 * 1024)
     if mimetype != "audio/mpeg" or not _valid_mp3(audio):
         raise InterviewAIError("The speech provider returned an invalid audio file.")
     if len(audio) > maximum:
         raise InterviewAIError("Generated question audio exceeded the playback limit.")
-    temp_path = None
-    try:
-        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), prefix=".speech-", suffix=".tmp", delete=False) as temp:
-            temp_path = temp.name
-            temp.write(audio)
-        os.chmod(temp_path, 0o600)
-        os.replace(temp_path, path)
-    except OSError:
-        pass
-    finally:
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
+    if current_app.config.get("STORAGE_BACKEND", "local") == "local":
+        try:
+            storage.put(cache_key, audio)
+        except (OSError, ValueError):
+            pass
     return audio, mimetype, {**metadata, "cached": False}
