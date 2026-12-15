@@ -21,6 +21,8 @@ Recruiters can prepare an AI interview plan from the interview detail page; a ca
 
 Scheduled candidate interviews become startable at their configured time. Both the candidate page and Flask API prevent early starts; invitations without a schedule can start immediately.
 
+Recruiters can set an optional interview start time when creating an invitation from a job's Applications table. Candidates can optionally test microphone access before starting; microphone denial or an unavailable browser device does not prevent text responses.
+
 The application does not seed example candidates, jobs, interviews, evaluation results, or analytics. Empty states appear until recruiters add records.
 
 ## Local development
